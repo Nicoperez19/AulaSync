@@ -310,7 +310,7 @@ class TenantInitializationController extends Controller
 
         $validated = $request->validate([
             'file' => 'required|file|mimes:xlsx,xls,csv|max:10240',
-            'semestre_selector' => 'required|in:1,2',
+            'semestre_selector' => 'required|in:1,2,3',
         ], [
             'file.required' => 'El archivo es requerido.',
             'file.file' => 'Debe seleccionar un archivo válido.',

@@ -99,7 +99,7 @@ class DataLoadController extends Controller
 
         $request->validate([
             'file' => 'required|file|mimes:xlsx,xls,csv|max:10240',
-            'semestre_selector' => 'required|in:1,2'
+            'semestre_selector' => 'required|in:1,2,3'
         ]);
 
         $semestreSeleccionado = $request->input('semestre_selector');
@@ -176,39 +176,42 @@ class DataLoadController extends Controller
                     if ($val === null || $val === '') return null;
                     $v = strtoupper(trim((string)$val));
 
-                    // Formatos con año: 2026-1, 2026-2, 2026/1, 2026/2, 2026_1, 2026_2
-                    if (preg_match('/(?:\d{4}|\d{2})[-_\/]([12])\b/', $v, $m)) {
-                        return (int)$m[1];
+                    // Formatos con año: 2026-1, 2026-2, 2026-3, 2026-V, 2026/1, etc.
+                    if (preg_match('/(?:\d{4}|\d{2})[-_\/]([123V])\b/', $v, $m)) {
+                        return $m[1] === 'V' ? 3 : (int)$m[1];
                     }
-                    // Formatos compactos: 202610, 202620, 20261, 20262
-                    if (preg_match('/^\d{4}([12])0?$/', $v, $m)) {
+                    // Formatos compactos: 202610, 202620, 202630, 20261, 20262, 20263
+                    if (preg_match('/^\d{4}([123])0?$/', $v, $m)) {
                         return (int)$m[1];
                     }
                     // Textos descriptivos
+                    if (str_contains($v, 'VERANO') || str_contains($v, '3ER') || str_contains($v, '3°')) {
+                        return 3;
+                    }
                     if (str_contains($v, 'SEGUNDO') || str_contains($v, '2DO') || str_contains($v, '2°') || str_contains($v, '2DO.')) {
                         return 2;
                     }
                     if (str_contains($v, 'PRIMER') || str_contains($v, '1ER') || str_contains($v, '1°') || str_contains($v, '1ER.')) {
                         return 1;
                     }
-                    // Dígito exacto 1 o 2
-                    if ($v === '1' || $v === '2') {
+                    // Dígito exacto 1, 2 o 3
+                    if ($v === '1' || $v === '2' || $v === '3') {
                         return (int)$v;
                     }
-                    // Otros números (ej: 3 al 12) -> corresponden a nivel curricular de malla, no a período
+                    // Otros números (ej: 4 al 12) -> corresponden a nivel curricular de malla, no a período
                     if (is_numeric($v)) {
                         return (int)$v;
                     }
                     return null;
                 };
 
-                $conteoSemestres = [1 => 0, 2 => 0, 'otros' => 0];
+                $conteoSemestres = [1 => 0, 2 => 0, 3 => 0, 'otros' => 0];
                 $filasVerificadas = 0;
 
                 for ($r = 1; $r < count($rows); $r++) {
                     $rawVal = $rows[$r][$colPeriodoAcademicoIdx] ?? null;
                     $res = $parseSemestreValor($rawVal);
-                    if ($res === 1 || $res === 2) {
+                    if ($res === 1 || $res === 2 || $res === 3) {
                         $conteoSemestres[$res]++;
                         $filasVerificadas++;
                     } elseif ($res !== null) {
@@ -216,11 +219,13 @@ class DataLoadController extends Controller
                     }
                 }
 
-                // Si predominan números mayores a 2, es nivel curricular de carrera, no período académico
+                // Si predominan números mayores a 3, es nivel curricular de carrera, no período académico
                 $esMallaCurricular = $conteoSemestres['otros'] > 0 && ($conteoSemestres['otros'] / max(1, $filasVerificadas + $conteoSemestres['otros'])) > 0.15;
 
                 if (!$esMallaCurricular && $filasVerificadas > 0) {
-                    $semestreArchivo = $conteoSemestres[1] > $conteoSemestres[2] ? 1 : 2;
+                    $soloSemestres = [1 => $conteoSemestres[1], 2 => $conteoSemestres[2], 3 => $conteoSemestres[3]];
+                    arsort($soloSemestres);
+                    $semestreArchivo = (int) array_key_first($soloSemestres);
                     $semestreSeleccionadoInt = (int)$semestreSeleccionado;
 
                     // Si la mayoría del archivo contiene un semestre DISTINTO al que seleccionó el usuario
@@ -234,7 +239,9 @@ class DataLoadController extends Controller
                             'registros_cargados' => 0
                         ]);
 
-                        $msgError = "Inconsistencia de Semestre: El archivo contiene asignaturas del Semestre {$semestreArchivo} (detectado en columna '{$headerPeriodoAcademicoEncontrado}' con {$conteoSemestres[$semestreArchivo]} filas), pero seleccionaste el Semestre {$semestreSeleccionadoInt} en el formulario. Por favor verifica el archivo o selecciona el Semestre {$semestreArchivo} para procesarlo.";
+                        $nombreArchivoSem = $semestreArchivo === 3 ? 'Período de Verano (3)' : "Semestre {$semestreArchivo}";
+                        $nombreSeleccionadoSem = $semestreSeleccionadoInt === 3 ? 'Período de Verano (3)' : "Semestre {$semestreSeleccionadoInt}";
+                        $msgError = "Inconsistencia de Semestre: El archivo contiene asignaturas de {$nombreArchivoSem} (detectado en columna '{$headerPeriodoAcademicoEncontrado}' con {$conteoSemestres[$semestreArchivo]} filas), pero seleccionaste {$nombreSeleccionadoSem} en el formulario. Por favor verifica el archivo o selecciona {$nombreArchivoSem} para procesarlo.";
                         Log::warning("⛔ " . $msgError);
 
                         return response()->json([
@@ -1127,26 +1134,50 @@ class DataLoadController extends Controller
     public function limpiarPeriodo(Request $request)
     {
         $request->validate([
-            'semestre_selector' => 'required|in:1,2'
+            'semestre_selector' => 'required|in:1,2,3',
+            'anio' => 'nullable|integer|min:2020|max:2100',
         ]);
 
-        $semestreSeleccionado = $request->input('semestre_selector');
-        $anioActual = \App\Helpers\SemesterHelper::getCurrentAcademicYear();
-        $periodoSeleccionado = $anioActual . '-' . $semestreSeleccionado;
+        $semestreSeleccionado = (int) $request->input('semestre_selector');
+        $anio = (int) ($request->input('anio') ?: \App\Helpers\SemesterHelper::getCurrentAcademicYear());
+        $periodoSeleccionado = $anio . '-' . $semestreSeleccionado;
 
         try {
-            // Eliminar planificaciones del periodo
-            $horariosDelPeriodo = Horario::where('periodo', $periodoSeleccionado)->pluck('id_horario');
-            $planificacionesEliminadas = Planificacion_Asignatura::whereIn('id_horario', $horariosDelPeriodo)->delete();
+            $resultado = \Illuminate\Support\Facades\DB::connection('tenant')->transaction(function () use ($periodoSeleccionado) {
+                $horariosDelPeriodo = Horario::where('periodo', $periodoSeleccionado)->pluck('id_horario');
+                $planificacionesEliminadas = $horariosDelPeriodo->isNotEmpty()
+                    ? Planificacion_Asignatura::withoutGlobalScope('vigencia_activa')
+                        ->whereIn('id_horario', $horariosDelPeriodo)
+                        ->delete()
+                    : 0;
 
-            // Eliminar los horarios asociados a ese periodo
-            $horariosEliminados = Horario::where('periodo', $periodoSeleccionado)->delete();
+                $horariosEliminados = Horario::where('periodo', $periodoSeleccionado)->delete();
 
-            Log::info("Limpieza manual del periodo {$periodoSeleccionado}: {$planificacionesEliminadas} planificaciones y {$horariosEliminados} horarios eliminados.");
+                $limites = \App\Helpers\SemesterHelper::getLimitesPeriodo($periodoSeleccionado);
+                $colabsIds = ProfesorColaborador::where('fecha_inicio', '>=', $limites['inicio']->toDateString())
+                    ->where('fecha_termino', '<=', $limites['fin']->toDateString())
+                    ->pluck('id');
+
+                $colabsEliminados = 0;
+                if ($colabsIds->isNotEmpty()) {
+                    \App\Models\PlanificacionProfesorColaborador::withoutGlobalScope('vigencia_activa')
+                        ->whereIn('id_profesor_colaborador', $colabsIds)
+                        ->delete();
+                    $colabsEliminados = ProfesorColaborador::whereIn('id', $colabsIds)->delete();
+                }
+
+                return [
+                    'planificaciones' => $planificacionesEliminadas,
+                    'horarios' => $horariosEliminados,
+                    'colaboradores' => $colabsEliminados,
+                ];
+            });
+
+            Log::info("Limpieza manual del periodo {$periodoSeleccionado}: {$resultado['planificaciones']} planificaciones, {$resultado['horarios']} horarios y {$resultado['colaboradores']} colaboradores eliminados.");
 
             return response()->json([
                 'success' => true,
-                'message' => "Se han eliminado {$planificacionesEliminadas} planificaciones y {$horariosEliminados} horarios del periodo {$periodoSeleccionado} exitosamente."
+                'message' => "Se han eliminado {$resultado['planificaciones']} planificaciones, {$resultado['horarios']} horarios y {$resultado['colaboradores']} colaboradores del periodo {$periodoSeleccionado} exitosamente."
             ]);
         } catch (\Exception $e) {
             Log::error('Error al limpiar periodo: ' . $e->getMessage());

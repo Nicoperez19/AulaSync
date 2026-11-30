@@ -10,6 +10,8 @@ class CursoVerano extends Model
 {
     use HasFactory;
 
+    protected $connection = 'mysql';
+
     protected $table = 'cursos_verano';
 
     protected $primaryKey = 'id_curso_verano';
@@ -42,12 +44,17 @@ class CursoVerano extends Model
      */
     public static function obtenerCursoVeranoActual($fecha = null)
     {
-        $fecha = $fecha ? Carbon::parse($fecha) : Carbon::now();
+        try {
+            $fechaStr = ($fecha ? Carbon::parse($fecha) : Carbon::now())->toDateString();
 
-        return static::where('activo', true)
-            ->where('fecha_inicio', '<=', $fecha)
-            ->where('fecha_fin', '>=', $fecha)
-            ->first();
+            return static::where('activo', true)
+                ->whereDate('fecha_inicio', '<=', $fechaStr)
+                ->whereDate('fecha_fin', '>=', $fechaStr)
+                ->orderBy('anio', 'desc')
+                ->first();
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     /**
@@ -63,7 +70,7 @@ class CursoVerano extends Model
      */
     public function getNombreAttribute()
     {
-        return "Cursos de Verano {$this->anio}";
+        return "Período de Verano {$this->anio}";
     }
 
     /**

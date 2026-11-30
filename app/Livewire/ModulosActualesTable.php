@@ -637,7 +637,7 @@ class ModulosActualesTable extends Component
                         ->keyBy('id_espacio');
 
 
-                    // Obtener planificaciones de profesores colaboradores vigentes
+                    // Obtener planificaciones de profesores colaboradores vigentes del período actual
                     $planificacionesColaboradores = PlanificacionProfesorColaborador::with([
                         'profesorColaborador.profesor',
                         'profesorColaborador.asignatura.carrera',
@@ -648,7 +648,11 @@ class ModulosActualesTable extends Component
                         ->whereHas('profesorColaborador', function ($q) {
                             $q->activosYVigentes(Carbon::today());
                         })
-                        ->get();
+                        ->get()
+                        ->filter(function ($plan) use ($periodo) {
+                            return $plan->profesorColaborador
+                                && SemesterHelper::perteneceColaboradorAPeriodo($plan->profesorColaborador, $periodo, $plan);
+                        });
 
                     // Pre-cargar planificaciones del período SOLO para el día actual y espacios relevantes
                     $idsEspacios = $this->pisos->flatMap(fn($p) => $p->espacios->pluck('id_espacio'));
@@ -987,13 +991,25 @@ class ModulosActualesTable extends Component
                                     ? $colaborador->asignatura->carrera->nombre
                                     : 'Asignatura Temporal';
 
+                                $nombreColab = $colaborador->profesor ? $colaborador->profesor->name : '-';
+                                $nombreTitular = null;
+                                if ($planificacionActiva) {
+                                    $titularTemp = $planificacionActiva->horario?->profesor?->name
+                                        ?? $planificacionActiva->asignatura?->profesor?->name
+                                        ?? null;
+                                    if ($titularTemp && $titularTemp !== $nombreColab) {
+                                        $nombreTitular = $titularTemp;
+                                    }
+                                }
+
                                 $datosClase = [
                                     'codigo_asignatura' => $codigoAsignatura,
                                     'nombre_asignatura' => $nombreAsignatura,
                                     'seccion' => $seccion,
                                     'profesor' => [
-                                        'name' => $colaborador->profesor ? $colaborador->profesor->name : '-',
+                                        'name' => $nombreColab,
                                     ],
+                                    'profesor_titular' => $nombreTitular,
                                     'carrera' => $carrera,
                                     'modulo_inicio' => $this->moduloActual['numero'] ?? '--',
                                     'modulo_fin' => $this->moduloActual['numero'] ?? '--',

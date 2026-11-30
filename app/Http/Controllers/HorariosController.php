@@ -57,12 +57,15 @@ class HorariosController extends Controller
             }
         }
 
-        // Asegurar que existan semestres 1 y 2 en las opciones del filtro
+        // Asegurar que existan semestres 1 y 2 en las opciones del filtro (y 3 si hay verano activo o configurado)
         if (!in_array('1', $semestresDisponibles)) {
             $semestresDisponibles[] = '1';
         }
         if (!in_array('2', $semestresDisponibles)) {
             $semestresDisponibles[] = '2';
+        }
+        if (!in_array('3', $semestresDisponibles) && (\App\Models\CursoVerano::where('activo', true)->exists() || SemesterHelper::getCurrentSemester() === 3)) {
+            $semestresDisponibles[] = '3';
         }
 
         // Ordenar arrays
@@ -363,12 +366,15 @@ class HorariosController extends Controller
             }
         }
 
-        // Asegurar que existan semestres 1 y 2 en las opciones del filtro
+        // Asegurar que existan semestres 1 y 2 en las opciones del filtro (y 3 si hay verano activo o configurado)
         if (!in_array('1', $semestresDisponibles)) {
             $semestresDisponibles[] = '1';
         }
         if (!in_array('2', $semestresDisponibles)) {
             $semestresDisponibles[] = '2';
+        }
+        if (!in_array('3', $semestresDisponibles) && (\App\Models\CursoVerano::where('activo', true)->exists() || SemesterHelper::getCurrentSemester() === 3)) {
+            $semestresDisponibles[] = '3';
         }
 
         // Ordenar arrays

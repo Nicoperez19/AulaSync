@@ -194,6 +194,9 @@ class PeriodoAcademico extends Model
      */
     public function getNombreCompletoAttribute()
     {
+        if ((int) $this->semestre === 3) {
+            return "Período de Verano {$this->anio}";
+        }
         $ordinal = $this->semestre == 1 ? 'Primer' : 'Segundo';
         return "{$ordinal} Semestre {$this->anio}";
     }
@@ -203,6 +206,9 @@ class PeriodoAcademico extends Model
      */
     public function getNombreCortoAttribute()
     {
+        if ((int) $this->semestre === 3) {
+            return "Verano {$this->anio}";
+        }
         return "{$this->semestre}° Sem. {$this->anio}";
     }
 

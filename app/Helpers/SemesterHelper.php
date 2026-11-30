@@ -2,6 +2,7 @@
 
 namespace App\Helpers;
 
+use App\Models\CursoVerano;
 use App\Models\PeriodoAcademico;
 use Carbon\Carbon;
 
@@ -20,12 +21,28 @@ class SemesterHelper
     public static function getCurrentSemester($date = null)
     {
         $date = $date ?: Carbon::now();
-        
-        // Intentar obtener el período académico de la BD
+        $dateStr = Carbon::parse($date)->toDateString();
+
+        // 1. Verificar si hay un período académico vigente exactamente por fechas
         try {
+            $periodoExacto = PeriodoAcademico::whereDate('fecha_inicio', '<=', $dateStr)
+                ->whereDate('fecha_fin', '>=', $dateStr)
+                ->orderBy('anio', 'desc')
+                ->orderBy('semestre', 'desc')
+                ->first();
+            if ($periodoExacto) {
+                return (int) $periodoExacto->semestre;
+            }
+
+            // 2. Si no hay semestre regular en curso, verificar si estamos en cursos de verano (diciembre-enero)
+            $cursoVerano = CursoVerano::obtenerCursoVeranoActual($date);
+            if ($cursoVerano) {
+                return 3;
+            }
+
             $periodo = PeriodoAcademico::obtenerPeriodoActual($date);
             if ($periodo) {
-                return $periodo->semestre;
+                return (int) $periodo->semestre;
             }
         } catch (\Throwable $e) {
             // Continuar con lógica de calendario
@@ -54,12 +71,28 @@ class SemesterHelper
     public static function getCurrentAcademicYear($date = null)
     {
         $date = $date ?: Carbon::now();
-        
+        $dateStr = Carbon::parse($date)->toDateString();
+
         // Intentar obtener el período académico de la BD
         try {
+            $periodoExacto = PeriodoAcademico::whereDate('fecha_inicio', '<=', $dateStr)
+                ->whereDate('fecha_fin', '>=', $dateStr)
+                ->orderBy('anio', 'desc')
+                ->orderBy('semestre', 'desc')
+                ->first();
+            if ($periodoExacto) {
+                return (int) $periodoExacto->anio;
+            }
+
+            // Si estamos en cursos de verano (ej. enero 2027 de verano iniciado en dic 2026), usar su año base
+            $cursoVerano = CursoVerano::obtenerCursoVeranoActual($date);
+            if ($cursoVerano) {
+                return (int) $cursoVerano->anio;
+            }
+
             $periodo = PeriodoAcademico::obtenerPeriodoActual($date);
             if ($periodo) {
-                return $periodo->anio;
+                return (int) $periodo->anio;
             }
         } catch (\Throwable $e) {
             // Continuar con año por calendario
@@ -149,7 +182,7 @@ class SemesterHelper
      */
     public static function hayPeriodoActivo($date = null)
     {
-        return PeriodoAcademico::estaEnPeriodoActivo($date);
+        return PeriodoAcademico::estaEnPeriodoActivo($date) || CursoVerano::estaEnCursosVerano($date);
     }
 
     /**
@@ -182,6 +215,15 @@ class SemesterHelper
 
         $anio = (int) $partes[0];
         $semestre = (int) $partes[1];
+
+        if ($semestre === 3) {
+            $verano = CursoVerano::where('anio', $anio)
+                ->where('activo', true)
+                ->first();
+            if ($verano) {
+                return !$verano->haFinalizado();
+            }
+        }
 
         // Buscar el período en la BD
         $periodo = PeriodoAcademico::where('anio', $anio)
@@ -223,8 +265,19 @@ class SemesterHelper
      */
     public static function getEstadoPeriodo()
     {
-        $periodoActual = PeriodoAcademico::obtenerPeriodoActual();
         $hoy = Carbon::now();
+        $cursoVerano = CursoVerano::obtenerCursoVeranoActual($hoy);
+        if ($cursoVerano && self::getCurrentSemester($hoy) === 3) {
+            return [
+                'activo' => true,
+                'mensaje' => "Período activo: {$cursoVerano->nombre}",
+                'requiere_accion' => false,
+                'alerta' => false,
+                'periodo_actual' => $cursoVerano,
+            ];
+        }
+
+        $periodoActual = PeriodoAcademico::obtenerPeriodoActual();
 
         if (!$periodoActual) {
             // Buscar el último período que terminó
@@ -299,6 +352,33 @@ class SemesterHelper
         $model = $periodosAnio->first(fn($p) => (int)$p->semestre === $semestre);
         $otroModel = $periodosAnio->first(fn($p) => (int)$p->semestre === ($semestre === 1 ? 2 : 1));
 
+        if ($semestre === 3) {
+            $veranoModel = null;
+            try {
+                $veranoModel = CursoVerano::where('anio', $anio)->first();
+            } catch (\Throwable $e) {
+                $veranoModel = null;
+            }
+
+            $inicio = ($model && $model->fecha_inicio)
+                ? Carbon::parse($model->fecha_inicio)->startOfDay()
+                : (($veranoModel && $veranoModel->fecha_inicio)
+                    ? Carbon::parse($veranoModel->fecha_inicio)->startOfDay()
+                    : Carbon::create($anio, 12, 1)->startOfDay());
+
+            $fin = ($model && $model->fecha_fin)
+                ? Carbon::parse($model->fecha_fin)->endOfDay()
+                : (($veranoModel && $veranoModel->fecha_fin)
+                    ? Carbon::parse($veranoModel->fecha_fin)->endOfDay()
+                    : Carbon::create($anio + 1, 1, 31)->endOfDay());
+
+            return [
+                'inicio' => $inicio,
+                'fin' => $fin,
+                'model' => $model ?? $veranoModel,
+            ];
+        }
+
         if ($semestre === 1) {
             $inicio = $model && $model->fecha_inicio
                 ? Carbon::parse($model->fecha_inicio)->startOfDay()
@@ -371,6 +451,9 @@ class SemesterHelper
             foreach ($periodosModels as $pm) {
                 $periodosBase[] = $pm->anio . '-' . $pm->semestre;
             }
+            foreach (CursoVerano::all() as $cv) {
+                $periodosBase[] = $cv->anio . '-3';
+            }
         } catch (\Throwable $e) {
             $periodosModels = collect();
         }
@@ -386,12 +469,16 @@ class SemesterHelper
             $model = $limites['model'];
             $esActual = ($codigo === $periodoActualStr);
 
+            $labelBase = $semestre === 3
+                ? "Período de Verano {$anio}"
+                : "{$semestre}° Semestre {$anio}";
+
             return (object)[
                 'codigo' => $codigo,
                 'anio' => $anio,
                 'semestre' => $semestre,
                 'es_actual' => $esActual,
-                'display_label' => $semestre . '° Semestre ' . $anio . ($esActual ? ' (Semestre actual)' : ''),
+                'display_label' => $labelBase . ($esActual ? ' (Período actual)' : ''),
                 'fecha_inicio' => $limites['inicio'],
                 'fecha_fin' => $limites['fin'],
                 'model' => $model,
@@ -414,6 +501,26 @@ class SemesterHelper
 
         $lim1 = self::getLimitesPeriodo($anio . '-1', $periodosModels);
         $lim2 = self::getLimitesPeriodo($anio . '-2', $periodosModels);
+
+        if ($fechaYmd >= $lim1['inicio']->format('Y-m-d') && $fechaYmd <= $lim1['fin']->format('Y-m-d')) {
+            return $anio . '-1';
+        }
+        if ($fechaYmd >= $lim2['inicio']->format('Y-m-d') && $fechaYmd <= $lim2['fin']->format('Y-m-d')) {
+            return $anio . '-2';
+        }
+
+        // Verificar si cae en un período de verano activo (puede cruzar dic YYYY -> ene YYYY+1)
+        try {
+            $verano = CursoVerano::where('activo', true)
+                ->whereDate('fecha_inicio', '<=', $fechaYmd)
+                ->whereDate('fecha_fin', '>=', $fechaYmd)
+                ->orderBy('anio', 'desc')
+                ->first();
+            if ($verano) {
+                return $verano->anio . '-3';
+            }
+        } catch (\Throwable $e) {
+        }
 
         if ($fechaYmd >= $lim2['inicio']->format('Y-m-d')) {
             return $anio . '-2';
@@ -593,6 +700,17 @@ class SemesterHelper
                 }
 
                 foreach ($todosColabs as $colab) {
+                    $periodosAsig = ($colab->id_asignatura && isset($asigPeriodos[$colab->id_asignatura]))
+                        ? array_keys($asigPeriodos[$colab->id_asignatura])
+                        : [];
+
+                    $periodoModeloAsig = $colab->asignatura->periodo ?? null;
+                    $esVerano = ($periodoModeloAsig && str_ends_with((string) $periodoModeloAsig, '-3'))
+                        || collect($periodosAsig)->contains(fn($p) => str_ends_with((string) $p, '-3'));
+                    if ($esVerano) {
+                        continue;
+                    }
+
                     $anioColab = $colab->fecha_inicio ? Carbon::parse($colab->fecha_inicio)->year : self::getCurrentAcademicYear();
                     $codSem1 = $anioColab . '-1';
                     $codSem2 = $anioColab . '-2';
@@ -616,12 +734,6 @@ class SemesterHelper
                         $finStr = Carbon::parse($pc->fecha_fin_vigencia)->format('Y-m-d');
                         return $finStr >= $lim2FinStr;
                     });
-
-                    $periodosAsig = ($colab->id_asignatura && isset($asigPeriodos[$colab->id_asignatura]))
-                        ? array_keys($asigPeriodos[$colab->id_asignatura])
-                        : [];
-
-                    $periodoModeloAsig = $colab->asignatura->periodo ?? null;
 
                     $esDeSem1 = false;
                     if ($planifsColab->isNotEmpty() && !$tienePlanActivaSinFin) {

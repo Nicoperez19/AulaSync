@@ -123,6 +123,7 @@
                             <option value="" disabled>-- Seleccione el Semestre Académico --</option>
                             <option value="1" @selected($semActual == 1)>Primer Semestre ({{ $anioAcad }}-1)</option>
                             <option value="2" @selected($semActual == 2)>Segundo Semestre ({{ $anioAcad }}-2)</option>
+                            <option value="3" @selected($semActual == 3)>Período de Verano ({{ $anioAcad }}-3)</option>
                         </select>
                     </div>
 

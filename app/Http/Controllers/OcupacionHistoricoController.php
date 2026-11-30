@@ -75,7 +75,8 @@ class OcupacionHistoricoController extends Controller
                 ? $lunesSemanaActual->copy()
                 : $lunesSemanaActual->copy()->subWeek();
 
-            $periodoActivo = \App\Models\PeriodoAcademico::obtenerPeriodoActual($hoy);
+            $periodoActivo = \App\Models\PeriodoAcademico::obtenerPeriodoActual($hoy)
+                ?? \App\Models\CursoVerano::obtenerCursoVeranoActual($hoy);
             $fechaInicioRevision = $periodoActivo && $periodoActivo->fecha_inicio
                 ? Carbon::parse($periodoActivo->fecha_inicio)->startOfWeek()
                 : $ultimoLunesCerrado->copy()->subWeeks(5);

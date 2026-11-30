@@ -2593,22 +2593,11 @@ class TodasClasesService
     }
 
     /**
-     * Determina a qué período académico ('YYYY-1' o 'YYYY-2') pertenece una fecha ('Y-m-d').
+     * Determina a qué período académico ('YYYY-1', 'YYYY-2' o 'YYYY-3' verano) pertenece una fecha ('Y-m-d').
      */
     private function resolverPeriodoParaFecha(string $fechaYmd, $periodosModels = null): string
     {
-        $anio = (int) substr($fechaYmd, 0, 4);
-        $lim1 = \App\Helpers\SemesterHelper::getLimitesPeriodo($anio . '-1', $periodosModels);
-        $lim2 = \App\Helpers\SemesterHelper::getLimitesPeriodo($anio . '-2', $periodosModels);
-
-        if ($fechaYmd >= $lim2['inicio']->format('Y-m-d')) {
-            return $anio . '-2';
-        }
-        if ($fechaYmd <= $lim1['fin']->format('Y-m-d')) {
-            return $anio . '-1';
-        }
-
-        return substr($fechaYmd, 5, 5) >= '07-21' ? ($anio . '-2') : ($anio . '-1');
+        return \App\Helpers\SemesterHelper::resolverPeriodoParaFecha($fechaYmd, $periodosModels);
     }
 
     /**
@@ -2629,12 +2618,15 @@ class TodasClasesService
 
         if (!empty($planificacion->fecha_fin_vigencia)) {
             $finPlanYmd = Carbon::parse($planificacion->fecha_fin_vigencia)->format('Y-m-d');
+            $pFinPlan = $this->resolverPeriodoParaFecha($finPlanYmd, $periodosModels);
+            if (str_ends_with($pFinPlan, '-3')) {
+                return [$pFinPlan => true];
+            }
             $anioFin = (int) substr($finPlanYmd, 0, 4);
             $lim2 = \App\Helpers\SemesterHelper::getLimitesPeriodo($anioFin . '-2', $periodosModels);
             if ($finPlanYmd < $lim2['fin']->format('Y-m-d')) {
                 return [$anioFin . '-1' => true];
             }
-            $pFinPlan = $this->resolverPeriodoParaFecha($finPlanYmd, $periodosModels);
             return [$pFinPlan => true];
         }
 

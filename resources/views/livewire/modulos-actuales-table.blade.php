@@ -327,7 +327,12 @@
                                                     <div class="font-medium text-gray-900 text-sm flex items-start justify-between gap-2">
                                                         <div class="flex-1">
                                                             <div>{{ $asignatura ?? 'Sin asignatura' }}</div>
-                                                            <div>Prof: {{ $espacio['datos_clase']['profesor']['name'] ?? 'N/A' }}</div>
+                                                            @if(!empty($espacio['datos_clase']['profesor_titular']))
+                                                                <div>Prof: {{ $espacio['datos_clase']['profesor_titular'] }}</div>
+                                                                <div class="text-xs text-gray-600">Colab: {{ $espacio['datos_clase']['profesor']['name'] ?? 'N/A' }}</div>
+                                                            @else
+                                                                <div>Prof: {{ $espacio['datos_clase']['profesor']['name'] ?? 'N/A' }}</div>
+                                                            @endif
                                                         </div>
                                                         @if(!empty($etiqueta))
                                                             <span class="px-2 py-0.5 {{ $etiqueta['bg'] }} {{ $etiqueta['text'] }} text-xs font-semibold rounded whitespace-nowrap">{{ $etiqueta['label'] }}</span>

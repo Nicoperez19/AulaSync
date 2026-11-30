@@ -48,7 +48,7 @@
                                 class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-[#950101]/20 focus:border-[#950101] bg-white dark:bg-gray-700 dark:border-gray-600 dark:text-white">
                                 @foreach($semestresDisponibles as $sem)
                                     <option value="{{ $sem }}" {{ ($semestreFiltro ?: \App\Helpers\SemesterHelper::getCurrentSemester()) == $sem ? 'selected' : '' }}>
-                                        {{ $sem }}° Semestre
+                                        {{ $sem == 3 ? 'Período de Verano' : $sem . '° Semestre' }}
                                     </option>
                                 @endforeach
                             </select>

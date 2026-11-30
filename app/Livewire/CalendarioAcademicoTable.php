@@ -644,6 +644,25 @@ class CalendarioAcademicoTable extends Component
                 ];
             }
         }
+
+        // Cursos de verano independientes (diciembre - enero)
+        $cursosVerano = CursoVerano::where('activo', true)->get();
+        foreach ($cursosVerano as $cv) {
+            if ($cv->fecha_inicio && $cv->fecha_inicio->isSameDay($fecha)) {
+                $eventos[] = [
+                    'tipo' => 'inicio_verano',
+                    'nombre' => "Inicio Verano {$cv->anio}",
+                    'color' => 'bg-orange-500',
+                ];
+            }
+            if ($cv->fecha_fin && $cv->fecha_fin->isSameDay($fecha)) {
+                $eventos[] = [
+                    'tipo' => 'fin_verano',
+                    'nombre' => "Fin Verano {$cv->anio}",
+                    'color' => 'bg-orange-500',
+                ];
+            }
+        }
         
         return $eventos;
     }
