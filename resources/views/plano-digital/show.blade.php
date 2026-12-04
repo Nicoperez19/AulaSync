@@ -1450,10 +1450,16 @@
             try {
                 const response = await fetch(`/api/verificar-programacion/${espacio}/${run}`);
                 const result = await response.json();
-                return result.success && (result.tieneProgramacion === true || result.tiene_clase === true);
+                return {
+                    tieneClase: Boolean(result.success && (result.tieneProgramacion === true || result.tiene_clase === true)),
+                    claseYaFinalizada: Boolean(result.clase_ya_finalizada),
+                    mensaje: result.mensaje || null,
+                    modulosInfo: result.modulosInfo || null,
+                    esRecuperacion: Boolean(result.es_recuperacion || result.modulosInfo?.es_recuperacion || result.tipo === 'clase_reagendada')
+                };
             } catch (error) {
                 console.error('Error al verificar programación en espacio:', error);
-                return false;
+                return { tieneClase: false, claseYaFinalizada: false };
             }
         }
 
@@ -1673,6 +1679,7 @@
         let lastBufferLength = 0;
         let processingTimeout = null;
         let errorTimeout = null;
+        let ultimaDevolucionExitosa = 0;
 
         async function handleScan(event) {
             // Solo procesar cuando se presiona Enter
@@ -1725,6 +1732,13 @@
         async function procesarQRCompleto() {
             // Validar que el buffer no esté vacío
             if (!bufferQR || bufferQR.trim() === '') {
+                return;
+            }
+
+            // Debounce post-devolución: ignorar escaneos en los primeros 3.5 segundos tras devolver
+            if (Date.now() - ultimaDevolucionExitosa < 3500) {
+                console.log('Escaneo ignorado por tiempo de seguridad post-devolución');
+                bufferQR = '';
                 return;
             }
 
@@ -1903,13 +1917,34 @@
             // Determinar el flujo según el tipo de usuario
             if (usuarioInfo.tipo_usuario === 'profesor') {
                 // Verificar si tiene clase programada ESPECÍFICAMENTE en este espacio ahora
-                const tieneClaseAqui = await verificarProgramacionEnEspacio(espacio, usuarioEscaneado);
+                const progVerif = await verificarProgramacionEnEspacio(espacio, usuarioEscaneado);
 
-                if (tieneClaseAqui === true) {
+                if (progVerif.claseYaFinalizada) {
+                    Swal.close();
+                    Swal.fire({
+                        title: 'Clase ya finalizada',
+                        text: 'Esta clase ya fue finalizada para el bloque actual.',
+                        icon: 'info',
+                        confirmButtonText: 'Entendido',
+                        confirmButtonColor: '#0066CC',
+                        timer: 3500,
+                        timerProgressBar: true,
+                        showConfirmButton: false
+                    });
+                    limpiarEstadoLectura();
+                    ordenEscaneo = 'usuario';
+                    detenerWatchdog();
+                    return;
+                }
+
+                if (progVerif.tieneClase === true) {
+                    const esRecuperacion = Boolean(progVerif.esRecuperacion || progVerif.modulosInfo?.es_recuperacion);
                     // Mostrar SweetAlert indicando que se está creando el registro de clase
                     Swal.fire({
-                        title: 'Creando registro de clase...',
-                        text: 'Por favor, espera un momento mientras registramos tu clase.',
+                        title: esRecuperacion ? 'Registrando clase reagendada...' : 'Creando registro de clase...',
+                        text: esRecuperacion
+                            ? 'Por favor, espera un momento mientras registramos tu clase reagendada.'
+                            : 'Por favor, espera un momento mientras registramos tu clase.',
                         allowOutsideClick: false,
                         allowEscapeKey: false,
                         showConfirmButton: false,
@@ -1921,9 +1956,12 @@
                     // CASO 1: Profesor TIENE CLASE AQUÍ - crear automáticamente reserva con módulos de programación
                     const resultado = await crearReservaAutomaticaProfesor(usuarioEscaneado, espacio);
                     if (resultado && resultado.success) {
+                        const esClaseReagendada = esRecuperacion || resultado.tipo === 'clase_reagendada' || Boolean(resultado.es_recuperacion);
                         // Mostrar mensaje de proceso
                         const qrStatusEl = document.getElementById('qr-status');
-                        if (qrStatusEl) qrStatusEl.innerHTML = 'Reserva creada automáticamente...';
+                        if (qrStatusEl) {
+                            qrStatusEl.innerHTML = esClaseReagendada ? 'Clase reagendada registrada...' : 'Reserva creada automáticamente...';
+                        }
 
                         // Actualizar indicador en el mapa
                         const block = state.indicators.find(b => b.id === espacio);
@@ -1933,21 +1971,26 @@
                             drawIndicators();
                         }
 
-                        // Mostrar Sweet Alert de éxito para reserva automática (Clase programada)
+                        const asigNombre = resultado.reserva?.asignatura || progVerif.modulosInfo?.nombre_asignatura || '';
+                        const textoConfirmacion = esClaseReagendada
+                            ? (asigNombre ? `Se ha registrado la recuperación de clase para ${asigNombre}.` : 'Se ha registrado la clase reagendada exitosamente.')
+                            : 'Se ha registrado la clase automáticamente según tu programación.';
+
+                        // Mostrar Sweet Alert de éxito para reserva automática
                         Swal.fire({
-                            title: '¡Clase registrada!',
-                            text: 'Se ha registrado la clase automáticamente según tu programación.',
+                            title: esClaseReagendada ? '¡Clase reagendada registrada!' : '¡Clase registrada!',
+                            text: textoConfirmacion,
                             icon: 'success',
                             confirmButtonText: 'Aceptar',
                             confirmButtonColor: '#10B981',
-                            timer: 1500,
+                            timer: 2500,
                             timerProgressBar: true,
                             showConfirmButton: false
                         });
 
                         // Mostrar mensaje de reserva creada
                         if (qrStatusEl) {
-                            qrStatusEl.innerHTML = 'Reserva creada';
+                            qrStatusEl.innerHTML = esClaseReagendada ? 'Clase reagendada' : 'Reserva creada';
                             qrStatusEl.classList.remove('parpadeo');
                         }
 
@@ -1962,7 +2005,7 @@
                             if (qrInputManager) {
                                 qrInputManager.setActiveInput('main');
                             }
-                        }, 2000);
+                        }, 2500);
                     } else {
                         // Error en crear reserva automática - mostrar mensaje en vez de fallar silenciosamente
                         Swal.fire({
@@ -2244,6 +2287,7 @@
                     procesandoDevolucion = false;
                     ordenEscaneo = 'usuario';
                     detenerWatchdog();
+                    ultimaDevolucionExitosa = Date.now();
                     return 'devolucion_exitosa';
                 } else {
                     // Mostrar error específico de devolución
@@ -2269,6 +2313,31 @@
                     }, 100);
                     return;
                 }
+            }
+
+            if (resultadoVerificacion.tipo === 'clase_ya_finalizada') {
+                cerrarModalEsperaLlaves(false);
+                Swal.close();
+                Swal.fire({
+                    title: 'Clase ya finalizada',
+                    text: resultadoVerificacion.mensaje || 'Esta clase ya fue finalizada con éxito para este bloque.',
+                    icon: 'info',
+                    confirmButtonText: 'Entendido',
+                    confirmButtonColor: '#0066CC',
+                    timer: 4000,
+                    timerProgressBar: true,
+                    showConfirmButton: false
+                });
+
+                limpiarEstadoLectura();
+                ordenEscaneo = 'usuario';
+                detenerWatchdog();
+                setTimeout(() => {
+                    if (qrInputManager) {
+                        qrInputManager.setActiveInput('main');
+                    }
+                }, 1000);
+                return;
             }
 
             if (resultadoVerificacion.tipo === 'reserva_existente') {
@@ -3560,6 +3629,7 @@
                     if (data.tipo_reserva === 'clase_colaborador') etiqueta = 'Clase temporal';
                     if (data.tipo_reserva === 'programada') etiqueta = 'Reserva programada';
                     if (data.tipo_reserva === 'programada_docente') etiqueta = 'Clase programada';
+                    if (data.tipo_reserva === 'recuperacion') etiqueta = 'Clase reagendada';
 
                     const horaFin = data.hora_termino || data.hora_salida;
                     const horario = data.hora_inicio && horaFin ? 
@@ -4464,10 +4534,7 @@
                     actualizarListaAlumnosSalaEstudio();
                     actualizarContadoresSalaEstudio();
                     
-                    mostrarNotificacionSalaEstudio(
-                        `${resultado.nombre} - Salida registrada (${resultado.hora_entrada} - ${resultado.hora_salida})`, 
-                        'info'
-                    );
+                    if (resultado.sancionado) {                         Swal.fire({                             icon: 'warning',                             title: '⚠️ Devolución Fuera de Plazo',                             html: `<div class="text-left text-sm space-y-2"><p>El alumno <b>${resultado.nombre}</b> excedió el límite de 2 horas (tiempo: <b>${resultado.minutos_transcurridos} min</b>).</p><p class="text-red-600 font-bold">🚫 Sancionado con bloqueo de 1 semana para salas de estudio (hasta ${resultado.fecha_fin_veto}).</p></div>`,                             confirmButtonText: 'Entendido',                             confirmButtonColor: '#950101'                         });                     } else {                     mostrarNotificacionSalaEstudio(                         `${resultado.nombre} - Salida registrada (${resultado.hora_entrada} - ${resultado.hora_salida})`,                          'info'                     );                     }
                 } else {
                     // Es una entrada - agregar a la lista
                     salaEstudioActual.alumnosRegistrados.push({
@@ -4520,6 +4587,7 @@
                                     </div>
                                     <div class="pt-4 border-t border-white border-opacity-30">
                                         <div class="flex items-start gap-3">
+                                    ${resultado.veto.fecha_fin_veto ? `                                     <div class="flex items-start gap-3">                                         <i class="fas fa-hourglass-end text-white text-xl mt-1"></i>                                         <div>                                             <p class="font-semibold text-white mb-1">Bloqueado hasta:</p>                                             <p class="text-white text-opacity-90 font-bold">${resultado.veto.fecha_fin_veto}</p>                                         </div>                                     </div>                                     ` : ""}
                                             <i class="fas fa-exclamation-circle text-white text-xl mt-1"></i>
                                             <div class="flex-1">
                                                 <p class="font-semibold text-white mb-2">Motivo del veto:</p>
@@ -5459,7 +5527,7 @@
                 requestBody = {
                     run_profesor: runParaReserva,
                     id_espacio: espacioParaReserva,
-                    modulo_solicitado: moduloParaReserva
+                    modulo_solicitado: moduloParaReserva, modulos: cantidad
                 };
             } else {
                 requestBody = {

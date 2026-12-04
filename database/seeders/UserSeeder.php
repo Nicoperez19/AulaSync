@@ -14,7 +14,7 @@ class UserSeeder extends Seeder
     public function run(): void
     {
         // RUNs de usuarios base del sistema que no deben ser modificados
-        $baseUserRuns = ['19716146', '11111111', '99999999', '00000000', '18687107', '16600867', '10044790', '10813458', '12769832'];
+        $baseUserRuns = ['19716146', '11111111', '99999999', '00000000', '18687107', '16600867', '10044790', '10813458', '12769832', '19405833', '90000001'];
 
         // Crear usuarios base del sistema (siempre se crean/actualizan)
         User::updateOrCreate(
@@ -108,6 +108,15 @@ class UserSeeder extends Seeder
         )->assignRole('Usuario');
 
         User::updateOrCreate(
+            ['run' => '90000001'],
+            [
+                'name' => 'Soporte',
+                'email' => 'soporte.sia@ucsc.cl',
+                'password' => bcrypt('passwordsoporte'),
+            ]
+        )->assignRole('Soporte');
+
+        User::updateOrCreate(
             ['run' => '00000000'],
             [
                 'name' => 'Profesor',
@@ -132,6 +141,21 @@ class UserSeeder extends Seeder
                 'id_universidad' => 'UCSC',
             ]
         )->assignRole('Administrador');
+
+        User::updateOrCreate(
+            ['run' => '19405833'],
+            [
+                'name' => 'Matías Nicolás Espinosa Olate',
+                'email' => 'mespinosao@it.ucsc.cl',
+                'password' => bcrypt('19405833'),
+                'celular' => null,
+                'direccion' => null,
+                'fecha_nacimiento' => null,
+                'id_sede' => 'CH',
+                'id_universidad' => 'UCSC',
+                'is_superuser' => false,
+            ]
+        )->assignRole('Estudiante en Práctica');
 
         // Crear usuarios automáticamente para todos los profesores (si estamos en contexto de tenant)
         // Solo intentar obtener profesores si estamos conectados a base de datos de tenant

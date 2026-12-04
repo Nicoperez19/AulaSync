@@ -115,19 +115,33 @@ Route::middleware(['auth'])->group(function () {
 
 // Soporte Técnico (sistema de tickets)
 Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')->group(function () {
+    Route::get('/dashboard', [SupportTicketController::class, 'dashboard'])
+        ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
+        ->name('dashboard');
+    Route::get('/reportes', [SupportTicketController::class, 'reportes'])
+        ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
+        ->name('reportes');
+    Route::get('/reportes/exportar/{formato}', [SupportTicketController::class, 'exportReportes'])
+        ->where('formato', 'excel|pdf')
+        ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
+        ->name('reportes.export');
     Route::get('/', [SupportTicketController::class, 'index'])->name('index');
     Route::get('/nuevo', [SupportTicketController::class, 'create'])->name('create');
     Route::post('/', [SupportTicketController::class, 'store'])->name('store');
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
     Route::post('/{ticket}/responder', [SupportTicketController::class, 'reply'])->name('reply');
-    Route::patch('/{ticket}/estado', [SupportTicketController::class, 'updateStatus'])->name('status');
-    Route::patch('/{ticket}/asignar', [SupportTicketController::class, 'assign'])->name('assign');
+    Route::patch('/{ticket}/estado', [SupportTicketController::class, 'updateStatus'])
+        ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
+        ->name('status');
+    Route::patch('/{ticket}/asignar', [SupportTicketController::class, 'assign'])
+        ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
+        ->name('assign');
     Route::post('/{ticket}/cerrar', [SupportTicketController::class, 'close'])->name('close');
     Route::post('/{ticket}/reabrir', [SupportTicketController::class, 'reopen'])->name('reopen');
 });
 
 // Dashboard - Administrador, Supervisor, Director o permiso dashboard
-Route::middleware(['auth', 'tenant.init', 'role_or_permission:Administrador|Supervisor|Director|dashboard', 'extend.execution:300'])->group(function () {
+Route::middleware(['auth', 'tenant.init', 'role_or_permission:Administrador|Supervisor|Director|Estudiante en Práctica|dashboard', 'extend.execution:300'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
     Route::get('/dashboard/horarios-actual', [DashboardController::class, 'horariosActualAjax'])->name('dashboard.horarios-actual');
     Route::get('/dashboard/ocupacion-datos', [DashboardController::class, 'ocupacionDatosAjax'])->name('dashboard.ocupacion-datos');
@@ -386,20 +400,25 @@ Route::group(['middleware' => ['permission:mantenedor de espacios']], function (
     Route::get('/facultades/{universidadId}', [EspacioController::class, 'getFacultades']);
 });
 
-Route::group(['middleware' => ['permission:mantenedor de reservas']], function () {
+// Solicitudes y Reservas (Reporte de Ocupación de Reservas de Docentes y Externos)
+Route::group(['middleware' => ['auth', 'role_or_permission:Administrador|Supervisor|Director|Estudiante en Práctica|reportes|mantenedor de reservas']], function () {
+    Route::get('/solicitudes-reservas', [ReservasController::class, 'solicitudesReservas'])->name('solicitudes-reservas.index');
     Route::get('/reservas/export-excel', [ReservasController::class, 'exportExcel'])->name('reservas.export-excel');
+    Route::get('/reservas/{id_reserva}/comprobante', [ReservasController::class, 'descargarComprobante'])->name('reservas.comprobante');
+
+    // Registro administrativo de entrada/salida en nombre de un docente o solicitante
+    Route::post('/reservas/{id}/admin-entrada', [\App\Http\Controllers\Api\ApiReservaController::class, 'registrarEntradaAdmin'])->name('reservas.admin.entrada');
+    Route::post('/reservas/{id}/admin-salida', [\App\Http\Controllers\Api\ApiReservaController::class, 'registrarSalidaAdmin'])->name('reservas.admin.salida');
+});
+
+Route::group(['middleware' => ['auth', 'role_or_permission:Administrador|Supervisor|mantenedor de reservas']], function () {
     Route::get('/reservas', [ReservasController::class, 'index'])->name('reservas.index');
     Route::get('/reservas/create', [ReservasController::class, 'create'])->name('reservas.add');
     Route::post('/reservas', [ReservasController::class, 'store'])->name('reservas.store');
-    Route::get('/reservas/{id_reserva}/comprobante', [ReservasController::class, 'descargarComprobante'])->name('reservas.comprobante');
     Route::get('/reservas/{id_reserva}/edit', [ReservasController::class, 'edit'])->name('reservas.edit');
     Route::put('/reservas/{id_reserva}', [ReservasController::class, 'update'])->name('reservas.update');
     Route::delete('/reservas/{id_reserva}', [ReservasController::class, 'destroy'])->name('reservas.delete');
     Route::get('/espacios-disponibles', [ReservasController::class, 'getEspaciosDisponibles']);
-
-    // Registro administrativo de entrada/salida en nombre de un docente
-    Route::post('/reservas/{id}/admin-entrada', [\App\Http\Controllers\Api\ApiReservaController::class, 'registrarEntradaAdmin'])->name('reservas.admin.entrada');
-    Route::post('/reservas/{id}/admin-salida', [\App\Http\Controllers\Api\ApiReservaController::class, 'registrarSalidaAdmin'])->name('reservas.admin.salida');
 });
 
 Route::group(['middleware' => ['permission:mantenedor de asignaturas']], function () {
@@ -473,6 +492,14 @@ Route::prefix('reportes')->middleware(['auth', 'permission:reportes'])->group(fu
     Route::get('auditoria-clases', [AuditoriaClaseController::class, 'index'])->name('reportes.auditoria-clases.index');
     Route::get('auditoria-clases/export/{format}', [AuditoriaClaseController::class, 'export'])->name('reportes.auditoria-clases.export');
     Route::get('auditoria-clases/historial/{claseId}', [AuditoriaClaseController::class, 'historialAjax'])->name('reportes.auditoria-clases.historial');
+
+    // Auditoría de Reagendamientos
+    Route::get('auditoria-reagendamientos', [AuditoriaClaseController::class, 'reagendamientos'])->name('reportes.auditoria-reagendamientos.index');
+    Route::get('auditoria-reagendamientos/export/{format}', [AuditoriaClaseController::class, 'exportReagendamientos'])->name('reportes.auditoria-reagendamientos.export');
+
+    // Reporte de Cumplimiento de Clases por Escuela / Área Académica
+    Route::get('cumplimiento-escuelas', [ReportController::class, 'cumplimientoEscuelas'])->name('reportes.cumplimiento-escuelas');
+    Route::get('cumplimiento-escuelas/export/{format}', [ReportController::class, 'exportCumplimientoEscuelas'])->name('reportes.cumplimiento-escuelas.export');
 });
 
 require __DIR__ . '/auth.php';

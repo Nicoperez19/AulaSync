@@ -20,17 +20,29 @@
     @endif
 
     @if(!$esDocentePuro)
-    <!-- Dashboard - Solo Administrador, Supervisor y Director (NO Usuario) -->
-    @role('Administrador|Supervisor|Director')
+    <!-- Dashboard - Administrador, Supervisor, Director, Estudiante en Práctica o con permiso dashboard -->
+    @if(auth()->user()->hasAnyRole(['Administrador', 'Supervisor', 'Director', 'Estudiante en Práctica']) || auth()->user()->can('dashboard'))
     <x-sidebar.link title="Dashboard" href="{{ route('dashboard') }}" :isActive="request()->routeIs('dashboard')">
         <x-slot name="icon">
             <x-icons.dashboard class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
         </x-slot>
     </x-sidebar.link>
-    @endrole
+    @endif
+
+    @auth
+        <x-sidebar.link title="Dashboard Soporte" href="{{ route('soporte.dashboard') }}" :isActive="request()->routeIs('soporte.dashboard')">
+            <x-slot name="icon">
+                <x-icons.dashboard class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
+            </x-slot>
+        </x-sidebar.link>
+    @endauth
+
+    <!-- Monitoreo de Espacios - Todos los roles -->
+    @can('monitoreo de espacios')
 
     <!-- Monitoreo de Espacios - Todos los roles autorizados -->
     @if(auth()->user()->can('monitoreo de espacios') || auth()->user()->hasRole('Director'))
+
         <x-sidebar.link title="Monitoreo de Espacios"
             href="{{ $primerMapa ? route('plano.show', $primerMapa->id_mapa) : '#' }}"
             :isActive="request()->routeIs('plano.show')"
@@ -102,29 +114,7 @@
         </x-sidebar.link>
     @endcan
 
-    <!-- Control Docente - Dropdown con sublinks -->
-    @canany(['gestionar licencias profesores', 'gestionar recuperacion clases', 'reportes'])
-        <x-sidebar.dropdown title="Control Docente" :active="request()->routeIs('control-docente.*') || request()->routeIs('clases-no-realizadas.*') || request()->routeIs('clases-temporales.*')">
-            <x-slot name="icon">
-                <i class="flex-shrink-0 w-6 h-6 text-center fa-solid fa-clipboard-check" aria-hidden="true"></i>
-            </x-slot>
-
-            @canany(['gestionar licencias profesores', 'gestionar recuperacion clases'])
-                <x-sidebar.sublink title="Ausencias y Recuperación" href="{{ route('control-docente.ausencias-recuperacion') }}"
-                    :isActive="request()->routeIs('control-docente.ausencias-recuperacion')" />
-            @endcanany
-            @role('Administrador|Supervisor')
-                <x-sidebar.sublink title="Clases Temporales" href="{{ route('clases-temporales.index') }}"
-                    :isActive="request()->routeIs('clases-temporales.*')" />
-            @endrole
-            @can('reportes')
-                <x-sidebar.sublink title="Control de Clases" href="{{ route('clases-no-realizadas.index') }}"
-                    :isActive="request()->routeIs('clases-no-realizadas.*')" />
-            @endcan
-        </x-sidebar.dropdown>
-    @endcanany
-
-    <!-- Mantenedores - Solo Administrador -->
+    <!-- Mantenedores - Solo Administrador (ordenados alfabéticamente) -->
     @canany(['mantenedor de roles', 'mantenedor de permisos', 'mantenedor de universidades', 'mantenedor de facultades', 'mantenedor de areas academicas', 'mantenedor de carreras', 'mantenedor de pisos', 'mantenedor de espacios', 'mantenedor de reservas', 'mantenedor de asignaturas', 'mantenedor de mapas', 'mantenedor de campus', 'mantenedor de sedes', 'mantenedor de profesores', 'mantenedor de visitantes', 'mantenedor de feriados', 'mantenedor de configuracion', 'mantenedor de escuelas', 'mantenedor de jefes de carrera', 'mantenedor de asistentes academicos'])
         <x-sidebar.dropdown title="Mantenedores" :active="Str::startsWith(request()->route()->uri(), 'users')">
             <x-slot name="icon">
@@ -146,6 +136,11 @@
                     :isActive="request()->routeIs('asistentes-academicos.*')" />
             @endcan
 
+            @if(auth()->user()?->hasAnyRole(['Administrador', 'Supervisor']) || auth()->user()?->can('mantenedor de feriados'))
+                <x-sidebar.sublink title="Calendario Académico" href="{{ route('dias-feriados.index') }}"
+                    :isActive="request()->routeIs('dias-feriados.*')" />
+            @endif
+
             @can('mantenedor de campus')
                 <x-sidebar.sublink title="Campus" href="{{ route('campus.index') }}"
                     :isActive="request()->routeIs('campus.index')" />
@@ -165,11 +160,6 @@
                 <x-sidebar.sublink title="Correos Masivos" href="{{ route('correos-masivos.index') }}"
                     :isActive="request()->routeIs('correos-masivos.*')" />
             @endhasanyrole
-
-            @if(auth()->user()?->hasAnyRole(['Administrador', 'Supervisor']) || auth()->user()?->can('mantenedor de feriados'))
-                <x-sidebar.sublink title="Calendario Académico" href="{{ route('dias-feriados.index') }}"
-                    :isActive="request()->routeIs('dias-feriados.*')" />
-            @endif
 
             @can('mantenedor de escuelas')
                 <x-sidebar.sublink title="Escuelas" href="{{ route('escuelas.index') }}"
@@ -211,18 +201,6 @@
                     :isActive="request()->routeIs('professors.index')" />
             @endcan
 
-            @can('mantenedor de visitantes')
-                <x-sidebar.sublink title="Visitantes" href="{{ route('visitantes.index') }}"
-                    :isActive="request()->routeIs('visitantes.index')" />
-            @endcan
-
-            {{-- Comentado porque está disponible en Acciones Rápidas
-            @can('mantenedor de reservas')
-                <x-sidebar.sublink title="Reservas" href="{{ route('reservas.index') }}"
-                    :isActive="request()->routeIs('reservas.index')" />
-            @endcan
-            --}}
-
             @can('mantenedor de roles')
                 <x-sidebar.sublink title="Roles" href="{{ route('roles.index') }}"
                     :isActive="request()->routeIs('roles.index')" />
@@ -241,6 +219,11 @@
             @can('mantenedor de usuarios')
                 <x-sidebar.sublink title="Usuarios" href="{{ route('users.index') }}"
                     :isActive="request()->routeIs('users.index')" />
+            @endcan
+
+            @can('mantenedor de visitantes')
+                <x-sidebar.sublink title="Visitantes" href="{{ route('visitantes.index') }}"
+                    :isActive="request()->routeIs('visitantes.index')" />
             @endcan
         </x-sidebar.dropdown>
     @endcanany

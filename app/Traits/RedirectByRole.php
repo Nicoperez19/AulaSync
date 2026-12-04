@@ -13,6 +13,11 @@ trait RedirectByRole
     protected function redirectByRole()
     {
         $user = Auth::user();
+
+        // Soporte utiliza su propio dashboard de tickets.
+        if ($user->hasRole('Soporte')) {
+            return redirect()->route('soporte.dashboard');
+        }
         
         // Administradores, supervisores y directores siempre redirigen al Dashboard (KPIs)
         if ($user->is_superuser || (string)$user->run === '19716146' || $user->hasRole('Super Admin') || $user->hasRole('Administrador') || $user->hasRole('Supervisor') || $user->hasRole('Director')) {
@@ -31,7 +36,12 @@ trait RedirectByRole
                 : redirect('/docente');
         }
         
-        if ($user->hasAnyRole(['Usuario', 'Estudiante en Práctica'])) {
+        // Estudiante en Práctica accede al Dashboard
+        if ($user->hasRole('Estudiante en Práctica')) {
+            return redirect(RouteServiceProvider::HOME);
+        }
+
+        if ($user->hasRole('Usuario')) {
             return redirect()->route('espacios.show');
         }
 

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    <title>{{ config('app.name', 'AulaSync') }} - Selección de Sede</title>
+    <title>{{ config('app.name', 'SIA') }} - Selección de Sede</title>
 
     <!-- Fuentes institucionales -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -22,31 +22,18 @@
 
 <body class="font-sans antialiased bg-[#F1EFF2] dark:bg-[#191919] min-h-screen flex flex-col justify-between text-gray-800 dark:text-gray-200">
     <div class="min-h-screen flex flex-col justify-between">
-        <!-- Navbar Institucional Rojo UCSC -->
-        <nav class="sticky top-0 z-30 flex items-center justify-between px-4 sm:px-8 py-3 bg-[#D2091E] shadow-[0_4px_6px_rgba(255,255,255,0.3)]">
-            <div class="flex items-center gap-3">
-                <x-application-logo-navbar />
-                <span class="text-white text-base sm:text-lg font-bold tracking-tight border-l border-white/30 pl-3">
-                    AulaSync
-                </span>
-            </div>
-            
-            <div class="flex items-center gap-3">
-                @if(auth()->check())
-                    <div class="hidden sm:flex items-center gap-2.5 text-white/95 text-sm mr-2">
-                        <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-xs text-white uppercase border border-white/30">
-                            {{ mb_substr(auth()->user()->name, 0, 2, 'UTF-8') }}
-                        </div>
-                        <span class="font-medium text-white">{{ auth()->user()->name }}</span>
-                    </div>
-                @endif
-                <a href="{{ route('logout') }}" 
-                   class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-black/20 hover:bg-black/35 border border-white/20 transition-all duration-200 shadow-sm" 
-                   title="Cerrar sesión">
-                    <i class="fas fa-sign-out-alt text-xs"></i>
-                    <span>Cerrar Sesión</span>
-                </a>
-            </div>
+        <!-- Navbar Institucional Rojo UCSC (solo color y botón de cerrar sesión) -->
+        <nav class="sticky top-0 z-30 flex items-center justify-end px-4 sm:px-8 py-3 bg-[#D2091E] shadow-[0_4px_6px_rgba(255,255,255,0.3)] min-h-[56px]">
+            <a href="{{ route('logout') }}" 
+               onclick="event.preventDefault(); document.getElementById('logout-form').submit();"
+               class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-black/20 hover:bg-black/35 border border-white/20 transition-all duration-200 shadow-sm cursor-pointer" 
+               title="Cerrar sesión">
+                <i class="fas fa-sign-out-alt text-xs"></i>
+                <span>Cerrar Sesión</span>
+            </a>
+            <form id="logout-form" action="{{ route('logout') }}" method="POST" class="hidden">
+                @csrf
+            </form>
         </nav>
 
         <!-- Main Content -->
@@ -60,7 +47,7 @@
                     Seleccione su Sede
                 </h1>
                 <p class="text-sm sm:text-base text-gray-600 max-w-xl mx-auto mt-2 dark:text-gray-400">
-                    Elija la sede a la que desea acceder para continuar con su sesión en la plataforma <strong class="text-[#950101] font-semibold dark:text-red-400">AulaSync</strong>.
+                    Elija la sede a la que desea acceder para continuar con su sesión en la plataforma <strong class="text-[#950101] font-semibold dark:text-red-400">SIA</strong>.
                 </p>
             </div>
 
@@ -94,25 +81,43 @@
             @if($sedes->count() > 0)
                 <div class="max-w-2xl mx-auto space-y-3.5">
                     @foreach($sedes as $sede)
+                        @php
+                            $isConcepcion = (strtoupper($sede->id_sede) === 'CCP' || str_contains(mb_strtolower($sede->nombre_sede), 'concepc'));
+                        @endphp
                         <a href="{{ route('sedes.redirect', $sede->id_sede) }}"
                             class="group relative flex items-center justify-between p-4 sm:p-5 bg-white rounded-2xl border border-gray-200/90 shadow-sm hover:shadow-lg hover:border-[#950101] hover:-translate-y-0.5 transition-all duration-200 dark:bg-gray-800 dark:border-gray-700 dark:hover:border-red-500 cursor-pointer">
                             <div class="flex items-center gap-4">
                                 <!-- Icono institucional sede -->
-                                <div class="w-12 h-12 rounded-xl bg-red-50 group-hover:bg-[#950101] flex items-center justify-center text-[#950101] group-hover:text-white transition-all duration-200 shrink-0 shadow-2xs dark:bg-gray-700 dark:text-red-400 dark:group-hover:bg-[#950101] dark:group-hover:text-white">
+                                <div class="w-12 h-12 rounded-xl {{ $isConcepcion ? 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 group-hover:bg-[#950101] group-hover:text-white' : 'bg-red-50 text-[#950101] dark:bg-gray-700 dark:text-red-400 group-hover:bg-[#950101] group-hover:text-white' }} flex items-center justify-center transition-all duration-200 shrink-0 shadow-2xs">
                                     <i class="fas fa-university text-lg"></i>
                                 </div>
                                 
                                 <div>
-                                    <div class="flex items-center gap-2">
+                                    <div class="flex items-center flex-wrap gap-2">
                                         <h2 class="text-base sm:text-lg font-bold text-gray-900 group-hover:text-[#950101] transition-colors dark:text-white dark:group-hover:text-red-400">
                                             {{ $sede->nombre_sede }}
                                         </h2>
                                         <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-gray-100 text-gray-600 group-hover:bg-red-100 group-hover:text-red-800 transition-colors dark:bg-gray-700 dark:text-gray-300 dark:group-hover:bg-red-900/50 dark:group-hover:text-red-300">
                                             {{ $sede->id_sede }}
                                         </span>
+
+                                        @if($isConcepcion)
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
+                                                <i class="fas fa-landmark text-[10px]"></i>
+                                                Campus Central
+                                            </span>
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                                <i class="fas fa-lock text-[10px]"></i>
+                                                Solo Super Admin
+                                            </span>
+                                        @endif
                                     </div>
 
-                                    @if($sede->universidad)
+                                    @if($isConcepcion)
+                                        <p class="text-xs sm:text-sm text-gray-600 dark:text-gray-300 font-medium mt-0.5">
+                                            Universidad Católica de la Santísima Concepción
+                                        </p>
+                                    @elseif($sede->universidad)
                                         <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-0.5">
                                             Instituto Tecnológico {{ $sede->universidad->nombre_universidad }}
                                         </p>
@@ -150,12 +155,8 @@
             @endif
         </main>
 
-        <!-- Footer Estandarizado AulaSync -->
-        <footer class="py-5 text-center text-xs text-gray-500 border-t border-gray-200/80 bg-white/60 backdrop-blur-sm dark:bg-gray-900/60 dark:border-gray-800 dark:text-gray-400">
-            <div class="container mx-auto px-4">
-                &copy; {{ date('Y') }} AulaSync &bull; Universidad Católica de la Santísima Concepción. Todos los derechos reservados.
-            </div>
-        </footer>
+        <!-- Footer Institucional UCSC -->
+        <x-footer class="py-4 mt-8 bg-white/60 backdrop-blur-sm border-t border-gray-200/80 dark:bg-gray-900/60 dark:border-gray-800" />
     </div>
 </body>
 

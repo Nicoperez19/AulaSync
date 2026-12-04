@@ -6,6 +6,7 @@ use Livewire\Component;
 use Livewire\WithPagination;
 use App\Models\PeriodoAcademico;
 use App\Models\ClaseNoRealizada;
+use App\Models\RecuperacionClase;
 use App\Models\Asignatura;
 use App\Models\Profesor;
 use App\Models\Carrera;
@@ -25,6 +26,7 @@ class ClasesNoRealizadasTable extends Component
     public $search = '';
     public $estado = '';
     public $ua = '';
+    public $escuela = '';
     public $fecha_inicio = '';
     public $fecha_fin = '';
     public $periodo = '';
@@ -47,6 +49,7 @@ class ClasesNoRealizadasTable extends Component
         'search' => ['except' => ''],
         'estado' => ['except' => ''],
         'ua' => ['except' => ''],
+        'escuela' => ['except' => ''],
         'fecha_inicio' => ['except' => ''],
         'fecha_fin' => ['except' => ''],
         'periodo' => ['except' => ''],
@@ -75,6 +78,8 @@ class ClasesNoRealizadasTable extends Component
         $this->fecha_fin = request()->query('fecha_fin', $this->fecha_fin ?: $defaultFin);
         $this->estado = request()->query('estado', $this->estado);
         $this->search = request()->query('search', $this->search);
+        $this->ua = request()->query('ua', $this->ua);
+        $this->escuela = request()->query('escuela', $this->escuela);
         
         // Si viene un reagendar_id desde URL, abrir modal automáticamente
         if ($this->reagendar_id) {
@@ -97,6 +102,13 @@ class ClasesNoRealizadasTable extends Component
     }
 
     public function updatingUa()
+    {
+        $this->limpiarCacheFiltradas();
+        $this->limpiarSeleccion();
+        $this->resetPage();
+    }
+
+    public function updatingEscuela()
     {
         $this->limpiarCacheFiltradas();
         $this->limpiarSeleccion();
@@ -150,14 +162,24 @@ class ClasesNoRealizadasTable extends Component
         $tenantId = class_exists(\App\Models\Tenant::class) ? (\App\Models\Tenant::current()->id ?? 'default') : 'default';
         $estados = ['', 'no_realizada', 'realizada', 'recuperada', 'impartidas', 'justificado', 'pendiente'];
         foreach ($estados as $est) {
-            $key = "clases_no_realizadas_coll_v5_{$tenantId}_" . md5(json_encode([
+            $key = "clases_no_realizadas_coll_v8_{$tenantId}_" . md5(json_encode([
+                $this->fecha_inicio,
+                $this->fecha_fin,
+                $this->periodo,
+                $this->ua,
+                $this->escuela,
+                $est,
+            ]));
+            \Illuminate\Support\Facades\Cache::forget($key);
+
+            $keyOld = "clases_no_realizadas_coll_v7_{$tenantId}_" . md5(json_encode([
                 $this->fecha_inicio,
                 $this->fecha_fin,
                 $this->periodo,
                 $this->ua,
                 $est,
             ]));
-            \Illuminate\Support\Facades\Cache::forget($key);
+            \Illuminate\Support\Facades\Cache::forget($keyOld);
         }
     }
 
@@ -169,7 +191,7 @@ class ClasesNoRealizadasTable extends Component
             'recuperada' => 'Recuperadas',
             'impartidas' => 'Impartidas / Efectivas',
             'justificado' => 'Justificadas',
-            'pendiente' => 'Pendientes de recuperación',
+            'pendiente', 'reagendada' => 'Pendientes de recuperación',
             default => 'Todos los estados'
         };
     }
@@ -202,6 +224,7 @@ class ClasesNoRealizadasTable extends Component
         $this->search = '';
         $this->estado = '';
         $this->ua = '';
+        $this->escuela = '';
         $this->periodo = SemesterHelper::getCurrentPeriod();
         $limites = SemesterHelper::getLimitesPeriodo($this->periodo);
         $this->fecha_inicio = $limites['inicio']->format('Y-m-d');
@@ -267,6 +290,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function abrirModalAccionMasiva()
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         $clasesFiltradas = $this->getClasesFiltradasCollection();
         $noRealizadas = $clasesFiltradas->where('estado', 'No Registrada');
 
@@ -298,6 +325,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function ejecutarJustificacionMasiva($motivo, $observaciones, $sobrescribir = false)
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         @ini_set('memory_limit', '512M');
         @set_time_limit(180);
         @ini_set('max_execution_time', '180');
@@ -409,6 +440,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function ejecutarRegistroMasivo($motivo, $observaciones, $sobrescribir = false)
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         @ini_set('memory_limit', '512M');
         @set_time_limit(180);
         @ini_set('max_execution_time', '180');
@@ -609,11 +644,12 @@ class ClasesNoRealizadasTable extends Component
         }
 
         $tenantId = class_exists(\App\Models\Tenant::class) ? (\App\Models\Tenant::current()->id ?? 'default') : 'default';
-        $cacheKey = "clases_no_realizadas_coll_v5_{$tenantId}_" . md5(json_encode([
+        $cacheKey = "clases_no_realizadas_coll_v8_{$tenantId}_" . md5(json_encode([
             $this->fecha_inicio,
             $this->fecha_fin,
             $this->periodo,
             $this->ua,
+            $this->escuela,
             $this->estado,
         ]));
 
@@ -644,22 +680,34 @@ class ClasesNoRealizadasTable extends Component
                 })->values();
             }
 
+            // Aplicar filtro de Escuela en memoria si está establecido
+            if (!empty($this->escuela)) {
+                $escNorm = $this->normalizarTexto($this->escuela);
+                $clases = $clases->filter(function($item) use ($escNorm) {
+                    $itemEsc = $this->normalizarTexto((string)($item['escuela'] ?? ''));
+                    $itemIdEsc = $this->normalizarTexto((string)($item['id_escuela'] ?? ''));
+                    return $itemEsc === $escNorm || $itemIdEsc === $escNorm || str_contains($itemEsc, $escNorm) || str_contains($escNorm, $itemEsc);
+                })->values();
+            }
+
             // Aplicar filtro de estado en memoria
             if ($this->estado) {
                 if ($this->estado === 'impartidas') {
-                    $clases = $clases->whereIn('estado', ['Realizada', 'Registrada', 'Recuperada', 'Justificada']);
+                    $clases = $clases->whereIn('estado', ['Realizada', 'Registrada', 'Recuperada', 'Justificada', 'Feriado/Justificado']);
                 } else {
                     $estadoStr = match($this->estado) {
                         'no_realizada' => 'No Registrada',
                         'realizada', 'registrada' => 'Realizada',
                         'recuperada' => 'Recuperada',
-                        'justificado' => 'Justificada',
-                        'pendiente' => 'Pendiente de Recuperación',
+                        'justificado', 'justificada' => 'Justificada',
+                        'pendiente', 'reagendada', 'programada', 'confirmada' => 'Pendiente de Recuperación',
                         default => null
                     };
                     if ($estadoStr) {
                         if ($estadoStr === 'Realizada') {
                             $clases = $clases->whereIn('estado', ['Realizada', 'Registrada']);
+                        } elseif ($estadoStr === 'Justificada') {
+                            $clases = $clases->whereIn('estado', ['Justificada', 'Feriado/Justificado']);
                         } else {
                             $clases = $clases->where('estado', $estadoStr);
                         }
@@ -705,7 +753,7 @@ class ClasesNoRealizadasTable extends Component
                 }
 
                 // 3. Coincidencia en la asignatura o código: TODAS las palabras deben coincidir
-                $asigNorm = $this->normalizarTexto(($item['asignatura'] ?? '') . ' ' . ($item['codigo_asignatura'] ?? ''));
+                $asigNorm = $this->normalizarTexto(($item['asignatura'] ?? '') . ' ' . ($item['codigo_asignatura'] ?? '') . ' ' . ($item['seccion'] ?? ''));
                 $todasEnAsignatura = true;
                 foreach ($palabras as $p) {
                     if (!str_contains($asigNorm, $p)) {
@@ -717,16 +765,18 @@ class ClasesNoRealizadasTable extends Component
                     return true;
                 }
 
-                // 4. Coincidencia combinada en toda la información de la clase (espacio, ua, carrera, profesor, asignatura)
+                // 4. Coincidencia combinada en toda la información de la clase (espacio, ua, carrera, escuela, profesor, asignatura)
                 $espacioRaw = $item['espacio'] ?? '';
                 $textoFila = $this->normalizarTexto(
                     ($item['profesor'] ?? '') . ' ' .
                     ($item['asignatura'] ?? '') . ' ' .
                     ($item['codigo_asignatura'] ?? '') . ' ' .
+                    ($item['seccion'] ?? '') . ' ' .
                     $espacioRaw . ' ' .
                     str_replace('-', '', $espacioRaw) . ' ' .
                     ($item['ua'] ?? '') . ' ' .
                     ($item['carrera'] ?? '') . ' ' .
+                    ($item['escuela'] ?? '') . ' ' .
                     ($item['run_profesor'] ?? '')
                 );
                 foreach ($palabras as $p) {
@@ -755,6 +805,21 @@ class ClasesNoRealizadasTable extends Component
         return $this->todasLasClasesFiltradasCache;
     }
 
+    public function getPuedeGestionarClasesProperty(): bool
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return false;
+        }
+
+        // Estudiante en Práctica es estrictamente de solo lectura (no puede modificar, agregar ni cambiar estados)
+        if ($user->hasRole('Estudiante en Práctica')) {
+            return false;
+        }
+
+        return $user->isSuperAdmin() || $user->hasAnyRole(['Administrador', 'Supervisor']) || $user->can('gestionar recuperacion clases');
+    }
+
     public function getHayFiltrosActivosProperty(): bool
     {
         $periodoActual = SemesterHelper::getPeriodoActual();
@@ -766,6 +831,7 @@ class ClasesNoRealizadasTable extends Component
         return !empty(trim($this->search ?? ''))
             || !empty($this->estado)
             || !empty($this->ua)
+            || !empty($this->escuela)
             || ($this->fecha_inicio && $this->fecha_inicio !== $fechaInicioDefecto)
             || ($this->fecha_fin && $this->fecha_fin !== $fechaFinDefecto);
     }
@@ -786,6 +852,11 @@ class ClasesNoRealizadasTable extends Component
 
         if ($accion === 'historial') {
             $this->verHistorialClase($id, $claseData);
+            return;
+        }
+
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
             return;
         }
 
@@ -822,6 +893,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function updateClase($id, $estado, $observaciones)
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         // Validar los datos recibidos
         if (empty($estado) || !in_array($estado, ['no_realizada', 'justificado', 'pendiente', 'realizada', 'registrada'])) {
             $this->dispatch('show-error', ['message' => 'El estado seleccionado no es válido']);
@@ -868,13 +943,14 @@ class ClasesNoRealizadasTable extends Component
     {
         $clase = ClaseNoRealizada::with(['asignatura', 'profesor'])->findOrFail($id);
         
-        // Detectar automáticamente cuántos módulos no se realizaron
-        // Contar todos los módulos programados para esta asignatura
-        $totalModulosProgramados = \App\Models\Planificacion_Asignatura::where('id_asignatura', $clase->id_asignatura)
-            ->count();
+        // Detectar automáticamente cuántos módulos corresponden a esta sesión no realizada
+        // Si la clase tiene id_modulo separado por comas (ej: "MI.7,MI.8"), contar cuántos son.
+        // Si es un solo módulo (ej: "MI.7"), corresponde a 1 módulo.
+        $modulosArray = array_filter(array_map('trim', explode(',', (string)$clase->id_modulo)));
+        $totalModulosProgramados = !empty($modulosArray) ? count($modulosArray) : 1;
         
         // Log para debugging
-        Log::info("Clase no realizada: {$clase->id}, Asignatura: {$clase->id_asignatura}, Total módulos programados: {$totalModulosProgramados}");
+        Log::info("Clase no realizada modal reagendar: {$clase->id}, Asignatura: {$clase->id_asignatura}, Módulos de la sesión: {$totalModulosProgramados} ({$clase->id_modulo})");
 
         $this->dispatch('show-reagendar-modal', [
             'id' => $id,
@@ -889,6 +965,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function reagendarClase($id, $nuevaFecha, $nuevoEspacio, $nuevoModulo, $cantidadModulos = 1, $observaciones = '')
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         try {
             $clase = ClaseNoRealizada::findOrFail($id);
             
@@ -925,19 +1005,14 @@ class ClasesNoRealizadasTable extends Component
                 $moduloBase = (int) $nuevoModulo;
             }
             
-            // Construir el id_modulo completo con todos los módulos seleccionados
-            if ($cantidadModulos > 1) {
-                // Múltiples módulos: construir array LU.1,LU.2,LU.3
-                $modulosNuevos = [];
-                for ($i = 0; $i < $cantidadModulos; $i++) {
-                    $numeroModulo = $moduloBase + $i;
-                    $modulosNuevos[] = "{$prefijoDia}.{$numeroModulo}";
-                }
-                $nuevoModuloId = implode(',', $modulosNuevos);
-            } else {
-                // Un solo módulo
-                $nuevoModuloId = "{$prefijoDia}.{$moduloBase}";
+            // Construir los módulos individuales (un registro por módulo para evitar duplicados MI.5,MI.6 + MI.5 + MI.6)
+            $modulosNuevos = [];
+            for ($i = 0; $i < max(1, (int) $cantidadModulos); $i++) {
+                $numeroModulo = $moduloBase + $i;
+                $modulosNuevos[] = "{$prefijoDia}.{$numeroModulo}";
             }
+            $nuevoModuloId = implode(',', $modulosNuevos);
+            $primerModuloNuevo = $modulosNuevos[0];
             
             // Crear observación completa indicando que debe recuperarse
             $observacionReagendamiento = "⚠️ CLASE PENDIENTE DE RECUPERACIÓN - ";
@@ -949,17 +1024,75 @@ class ClasesNoRealizadasTable extends Component
                 $observacionReagendamiento .= " Motivo: {$observaciones}";
             }
 
+            $fechaOriginal = $clase->fecha_clase->toDateString();
+            $espacioOriginal = $clase->id_espacio;
+            $moduloOriginal = trim(explode(',', (string) $clase->id_modulo)[0]);
+            $prefijoOrig = strpos($moduloOriginal, '.') !== false ? explode('.', $moduloOriginal)[0] : $prefijoDia;
+            $numOrigBase = strpos($moduloOriginal, '.') !== false ? (int) explode('.', $moduloOriginal)[1] : 1;
             $valoresAnteriores = $clase->only(['fecha_clase', 'id_espacio', 'id_modulo', 'estado', 'observaciones']);
             $estadoAnterior = $clase->estado;
             
-            // Cambiar estado a PENDIENTE (esperando recuperación)
-            $clase->update([
-                'fecha_clase' => $nuevaFecha,
-                'id_espacio' => $nuevoEspacio,
-                'id_modulo' => $nuevoModuloId,
-                'estado' => 'pendiente', // Estado específico para clases reagendadas
-                'observaciones' => $observacionReagendamiento,
-            ]);
+            // Cambiar estado a PENDIENTE (esperando recuperación) creando/actualizando 1 fila por módulo
+            $clase->getConnection()->transaction(function () use ($clase, $nuevaFecha, $nuevoEspacio, $modulosNuevos, $primerModuloNuevo, $observacionReagendamiento, $fechaOriginal, $espacioOriginal, $prefijoOrig, $numOrigBase) {
+                $clase->update([
+                    'fecha_clase' => $nuevaFecha,
+                    'id_espacio' => $nuevoEspacio,
+                    'id_modulo' => $primerModuloNuevo,
+                    'estado' => 'pendiente',
+                    'observaciones' => $observacionReagendamiento,
+                ]);
+
+                foreach ($modulosNuevos as $idx => $modDestino) {
+                    $modOrigItem = "{$prefijoOrig}." . ($numOrigBase + $idx);
+                    if ($idx === 0) {
+                        $cnrItem = $clase;
+                    } else {
+                        $cnrItem = ClaseNoRealizada::firstOrNew([
+                            'id_asignatura' => $clase->id_asignatura,
+                            'id_espacio'    => $nuevoEspacio,
+                            'id_modulo'     => $modDestino,
+                            'run_profesor'  => $clase->run_profesor,
+                            'fecha_clase'   => $nuevaFecha,
+                        ]);
+                        $cnrItem->periodo = $clase->periodo;
+                        $cnrItem->motivo = $clase->motivo;
+                        $cnrItem->estado = 'pendiente';
+                        $cnrItem->observaciones = $observacionReagendamiento;
+                        $cnrItem->hora_deteccion = $clase->hora_deteccion ?? now();
+                        $cnrItem->save();
+                    }
+
+                    $recuperacion = RecuperacionClase::where('id_clase_no_realizada', $cnrItem->id)->first()
+                        ?? RecuperacionClase::where('run_profesor', $clase->run_profesor)
+                            ->where('id_asignatura', $clase->id_asignatura)
+                            ->where('id_espacio', $espacioOriginal)
+                            ->whereDate('fecha_clase_original', $fechaOriginal)
+                            ->where('id_modulo_original', $modOrigItem)
+                            ->first();
+
+                    if (!$recuperacion) {
+                        $recuperacion = new RecuperacionClase();
+                    }
+
+                    $recuperacion->fill([
+                        'id_clase_no_realizada' => $cnrItem->id,
+                        'run_profesor' => $clase->run_profesor,
+                        'id_asignatura' => $clase->id_asignatura,
+                        'id_espacio' => $espacioOriginal,
+                        'fecha_clase_original' => $fechaOriginal,
+                        'id_modulo_original' => $modOrigItem,
+                        'fecha_reagendada' => $nuevaFecha,
+                        'id_modulo_reagendado' => $modDestino,
+                        'id_espacio_reagendado' => $nuevoEspacio,
+                        'estado' => 'reagendada',
+                        'notificado' => false,
+                        'fecha_notificacion' => null,
+                        'notas' => $observacionReagendamiento,
+                        'gestionado_por' => auth()->user()?->run,
+                    ]);
+                    $recuperacion->save();
+                }
+            });
 
             app(AuditoriaService::class)->registrar(
                 $clase,
@@ -975,11 +1108,11 @@ class ClasesNoRealizadasTable extends Component
             
             Log::info("Clase reagendada exitosamente", [
                 'clase_id' => $id,
-                'fecha_original' => $clase->fecha_clase->format('Y-m-d'),
+                'fecha_original' => $fechaOriginal,
                 'fecha_nueva' => $nuevaFecha,
-                'espacio_original' => $clase->id_espacio,
+                'espacio_original' => $espacioOriginal,
                 'espacio_nuevo' => $nuevoEspacio,
-                'modulo_original' => $clase->id_modulo,
+                'modulo_original' => $moduloOriginal,
                 'modulo_nuevo' => $nuevoModuloId,
                 'estado' => 'pendiente',
             ]);
@@ -994,6 +1127,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function marcarComoRecuperada($id)
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         try {
             $clase = ClaseNoRealizada::findOrFail($id);
             
@@ -1012,11 +1149,22 @@ class ClasesNoRealizadasTable extends Component
                 ? ($observacionAnterior . "\n\n✓ CLASE RECUPERADA - Confirmada el " . Carbon::now()->format('d/m/Y H:i'))
                 : ("✓ CLASE RECUPERADA - Confirmada el " . Carbon::now()->format('d/m/Y H:i'));
             
-            // Cambiar estado a recuperada
+            // Cambiar estado a recuperada y sincronizar RecuperacionClase
             $clase->update([
                 'estado' => 'recuperada',
                 'observaciones' => $nuevaObservacion,
             ]);
+
+            $modulosClase = array_values(array_filter(array_map('trim', explode(',', (string) $clase->id_modulo))));
+            RecuperacionClase::where(function ($q) use ($clase, $modulosClase) {
+                $q->where('id_clase_no_realizada', $clase->id)
+                  ->orWhere(function ($sub) use ($clase, $modulosClase) {
+                      $sub->where('run_profesor', $clase->run_profesor)
+                          ->where('id_asignatura', $clase->id_asignatura)
+                          ->whereDate('fecha_reagendada', $clase->fecha_clase->format('Y-m-d'))
+                          ->whereIn('id_modulo_reagendado', $modulosClase);
+                  });
+            })->update(['estado' => 'realizada']);
 
             app(AuditoriaService::class)->registrar(
                 $clase,
@@ -1058,6 +1206,10 @@ class ClasesNoRealizadasTable extends Component
 
     public function confirmDelete($id)
     {
+        if (!$this->puedeGestionarClases) {
+            $this->dispatch('show-error', ['message' => 'No tienes permisos para modificar o cambiar estados de clases.']);
+            return;
+        }
         try {
             $clase = ClaseNoRealizada::findOrFail($id);
             $valoresAnteriores = $clase->toArray();
@@ -1129,6 +1281,30 @@ class ClasesNoRealizadasTable extends Component
     {        
         $periodosDisponibles = SemesterHelper::getPeriodosDisponibles();
 
+        $escuelasDisponibles = collect();
+        try {
+            $tenant = \App\Models\Tenant::current();
+            $carrerasSede = DB::connection('tenant')->table('carreras')
+                ->join('area_academicas as aa', 'carreras.id_area_academica', '=', 'aa.id_area_academica')
+                ->join('facultades as f', 'aa.id_facultad', '=', 'f.id_facultad')
+                ->when($tenant && $tenant->sede_id, fn ($query) => $query->where('f.id_sede', $tenant->sede_id))
+                ->select('carreras.id_carrera', 'carreras.nombre', 'aa.nombre_area_academica')
+                ->get();
+            $todasClasesServ = new \App\Services\TodasClasesService();
+            foreach ($carrerasSede as $carr) {
+                $objCarrera = (object) [
+                    'id_carrera' => $carr->id_carrera,
+                    'nombre' => $carr->nombre,
+                    'areaAcademica' => (object) ['nombre_area_academica' => $carr->nombre_area_academica, 'id_area_academica' => null]
+                ];
+                $escInfo = $todasClasesServ->resolverDatosEscuela((object) ['carrera' => $objCarrera, 'id_carrera' => $carr->id_carrera]);
+                if (!empty($escInfo['nombre'])) {
+                    $escuelasDisponibles->push($escInfo['nombre']);
+                }
+            }
+        } catch (\Throwable $e) {}
+        $escuelasDisponibles = $escuelasDisponibles->unique()->sort()->values();
+
         try {
             $tenant = \App\Models\Tenant::current();
             $unidadesAcademicas = DB::connection('tenant')->table('carreras')
@@ -1171,12 +1347,16 @@ class ClasesNoRealizadasTable extends Component
                 'nombrePeriodo' => $periodoModel->nombre_completo ?? 'Período',
                 'periodosDisponibles' => $periodosDisponibles,
                 'unidadesAcademicas' => $unidadesAcademicas,
+                'escuelasDisponibles' => $escuelasDisponibles,
                 'totalNoRealizadasFiltradas' => 0,
                 'currentPageNoRealizadasKeys' => [],
             ]);
         }
         
         $todasLasClases = $this->getClasesFiltradasCollection();
+        if ($todasLasClases->isNotEmpty()) {
+            $escuelasDisponibles = $escuelasDisponibles->merge($todasLasClases->pluck('escuela')->filter())->unique()->sort()->values();
+        }
 
         if ($this->cachedEstadisticas === null) {
             // Agrupar por bloque de clase (fecha + espacio + run_profesor + asignatura) para
@@ -1199,12 +1379,13 @@ class ClasesNoRealizadasTable extends Component
                 $totalClases++;
                 $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
 
-                if (in_array('No Registrada', $estados)) {
-                    $totalNoRealizadas++;
+                if (in_array('Realizada', $estados) || in_array('Recuperada', $estados) || in_array('Justificada', $estados) || in_array('Feriado/Justificado', $estados)) {
+                    $totalRealizadas++;
                 } elseif (in_array('Pendiente de Recuperación', $estados)) {
                     $totalPendientes++;
+                } elseif (in_array('No Registrada', $estados)) {
+                    $totalNoRealizadas++;
                 } else {
-                    // Justificada, Realizada, Recuperada, Feriado → todas cuentan como realizadas
                     $totalRealizadas++;
                 }
             }
@@ -1214,7 +1395,7 @@ class ClasesNoRealizadasTable extends Component
                 'total'        => $totalClases,
                 'no_realizadas' => $totalNoRealizadas,
                 'pendientes'   => $totalPendientes,
-                'justificados' => $todasLasClases->where('estado', 'Justificada')->count(), // para la tarjeta KPI individual
+                'justificados' => $todasLasClases->whereIn('estado', ['Justificada', 'Feriado/Justificado'])->count(), // para la tarjeta KPI individual
                 'realizadas'   => $totalRealizadas,
             ];
         }
@@ -1252,6 +1433,7 @@ class ClasesNoRealizadasTable extends Component
             'nombrePeriodo' => '',
             'periodosDisponibles' => $periodosDisponibles,
             'unidadesAcademicas' => $unidadesAcademicas,
+            'escuelasDisponibles' => $escuelasDisponibles,
             'totalNoRealizadasFiltradas' => $totalNoRealizadasFiltradas,
             'currentPageNoRealizadasKeys' => $currentPageNoRealizadasKeys,
         ]);

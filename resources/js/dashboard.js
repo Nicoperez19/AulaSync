@@ -1,6 +1,7 @@
 let activeTabOcupacion = 'todos';
 let activeMainTab = 'ocupacion';
 let statusClasesChartInstance = null;
+let escuelasChartInstance = null;
 window.carouselAutoplayInterval = null;
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -10,6 +11,7 @@ document.addEventListener('DOMContentLoaded', function() {
             horariosActualRoute: configEl.dataset.horariosActualRoute,
             ocupacionDatosRoute: configEl.dataset.ocupacionDatosRoute,
             statusClasesRoute: configEl.dataset.statusClasesRoute,
+            controlDocenteRoute: configEl.dataset.controlDocenteRoute || '/clases-no-realizadas',
             horariosModulos: JSON.parse(configEl.dataset.horariosModulos)
         };
     }
@@ -71,10 +73,10 @@ function startCarouselAutoplay() {
     stopCarouselAutoplay();
     const container = document.getElementById('carousel-container');
     if (!container) return;
-    
+
     const total = parseInt(container.getAttribute('data-total-slides') || '1');
     if (total <= 1) return;
-    
+
     window.carouselAutoplayInterval = setInterval(nextSlide, 7500);
 }
 
@@ -88,12 +90,12 @@ function stopCarouselAutoplay() {
 function prevSlide() {
     const container = document.getElementById('carousel-container');
     if (!container) return;
-    
+
     let current = parseInt(container.getAttribute('data-current-slide') || '0');
     const total = parseInt(container.getAttribute('data-total-slides') || '1');
-    
+
     current = current > 0 ? current - 1 : total - 1;
-    
+
     container.setAttribute('data-current-slide', current);
     updateCarouselState(container, current, total);
     startCarouselAutoplay();
@@ -102,12 +104,12 @@ function prevSlide() {
 function nextSlide() {
     const container = document.getElementById('carousel-container');
     if (!container) return;
-    
+
     let current = parseInt(container.getAttribute('data-current-slide') || '0');
     const total = parseInt(container.getAttribute('data-total-slides') || '1');
-    
+
     current = current < total - 1 ? current + 1 : 0;
-    
+
     container.setAttribute('data-current-slide', current);
     updateCarouselState(container, current, total);
     startCarouselAutoplay();
@@ -116,9 +118,9 @@ function nextSlide() {
 function goToSlide(index) {
     const container = document.getElementById('carousel-container');
     if (!container) return;
-    
+
     const total = parseInt(container.getAttribute('data-total-slides') || '1');
-    
+
     container.setAttribute('data-current-slide', index);
     updateCarouselState(container, index, total);
     startCarouselAutoplay();
@@ -129,7 +131,7 @@ function updateCarouselState(container, current, total) {
     if (slides) {
         slides.style.transform = `translateX(-${current * 100}%)`;
     }
-    
+
     for (let i = 0; i < total; i++) {
         const ind = document.getElementById(`indicator-${i}`);
         if (ind) {
@@ -185,7 +187,7 @@ function toggleModalReloj(minimizar) {
 function actualizarModalReloj() {
     const ahora = new Date();
     const hora = ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-    
+
     const clockEl = document.getElementById('modal-hora-actual');
     if (clockEl) {
         clockEl.textContent = hora;
@@ -195,13 +197,13 @@ function actualizarModalReloj() {
     if (clockMinEl) {
         clockMinEl.textContent = hora;
     }
-    
+
     let modulo = '-';
     const moduloNum = obtenerModuloActual();
     if (moduloNum) {
         modulo = moduloNum;
     }
-    
+
     const moduloEl = document.getElementById('modal-modulo-actual');
     if (moduloEl) {
         moduloEl.textContent = 'Módulo actual: ' + modulo;
@@ -211,7 +213,7 @@ function actualizarModalReloj() {
 function cargarHorarioActual() {
     const container = document.getElementById('horarios-actual-container');
     const syncIcon = document.getElementById('btn-sync-icon');
-    
+
     if (syncIcon) {
         syncIcon.classList.add('animate-spin');
     }
@@ -261,18 +263,18 @@ function cargarHorarioActual() {
 
 function cambiarTabOcupacion(tipo) {
     if (activeTabOcupacion === tipo) return;
-    
+
     // Resetear todos los botones al estado inactivo
     document.querySelectorAll('.tab-ocupacion-btn').forEach(btn => {
-        btn.classList.remove('bg-[#D2091E]', 'text-white', 'shadow-sm');
-        btn.classList.add('text-gray-600', 'hover:bg-white', 'hover:text-[#D2091E]', 'hover:shadow-sm');
+        btn.classList.remove('bg-[#D12420]', 'bg-[#D2091E]', 'text-white', 'shadow-sm');
+        btn.classList.add('text-gray-600', 'hover:bg-white', 'hover:text-[#D12420]', 'hover:shadow-sm');
     });
-    
+
     // Activar el botón seleccionado
     const selectedBtn = document.getElementById(`tab-ocupacion-${tipo}`);
     if (selectedBtn) {
-        selectedBtn.classList.remove('text-gray-600', 'hover:bg-white', 'hover:text-[#D2091E]', 'hover:shadow-sm');
-        selectedBtn.classList.add('bg-[#D2091E]', 'text-white', 'shadow-sm');
+        selectedBtn.classList.remove('text-gray-600', 'hover:bg-white', 'hover:text-[#D12420]', 'hover:text-[#D2091E]', 'hover:shadow-sm');
+        selectedBtn.classList.add('bg-[#D12420]', 'text-white', 'shadow-sm');
     }
 
     // Actualizar parámetros de tipo en los botones de exportación
@@ -292,7 +294,7 @@ function cambiarTabOcupacion(tipo) {
             pdfBtn.href = url.toString();
         } catch (e) {}
     }
-    
+
     activeTabOcupacion = tipo;
     cargarOcupacionGrid(tipo, false);
 }
@@ -300,7 +302,7 @@ function cambiarTabOcupacion(tipo) {
 function cargarOcupacionGrid(tipo, silencioso = false) {
     const container = document.getElementById('ocupacion-grid-container');
     if (!container) return;
-    
+
     if (!silencioso) {
         container.innerHTML = `
             <div class="flex flex-col items-center justify-center py-20 text-gray-400">
@@ -309,10 +311,10 @@ function cargarOcupacionGrid(tipo, silencioso = false) {
             </div>
         `;
     }
-    
+
     const baseRoute = window.DashboardConfig ? window.DashboardConfig.ocupacionDatosRoute : '/dashboard/ocupacion-datos';
     const url = `${baseRoute}?tipo=${tipo}`;
-    
+
     fetch(url)
         .then(response => {
             return response.text().then(text => {
@@ -376,6 +378,7 @@ function cargarStatusClases(rango = 'semana', fechaInicio = '', fechaFin = '') {
         .then(html => {
             container.innerHTML = html;
             setTimeout(initStatusClasesChart, 50);
+            setTimeout(initEscuelasChart, 60);
         })
         .catch(err => {
             if (err.name === 'AbortError') return;
@@ -386,6 +389,18 @@ function cargarStatusClases(rango = 'semana', fechaInicio = '', fechaFin = '') {
             container.style.opacity = '1';
             container.style.pointerEvents = 'auto';
         });
+}
+
+function irAControlDocente(estado) {
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const baseUrl = window.DashboardConfig?.controlDocenteRoute || '/clases-no-realizadas';
+    const params = new URLSearchParams();
+    if (estado) params.set('estado', estado);
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
 }
 
 function filtrarStatusClases(rango) {
@@ -406,12 +421,14 @@ function initStatusClasesChart() {
 
     const realizadas = parseInt(canvas.dataset.realizadas || '0');
     const recuperadas = parseInt(canvas.dataset.recuperadas || '0');
+    const justificadas = parseInt(canvas.dataset.justificadas || '0');
+    const totalImpartidasDataset = parseInt(canvas.dataset.totalImpartidas || '0');
     const noRegistradas = parseInt(canvas.dataset.noRegistradas || '0');
     const pctImpartidas = parseFloat(canvas.dataset.pctImpartidas || '0');
     const pctNoRegistradas = parseFloat(canvas.dataset.pctNoRegistradas || '0');
     const totalClases = parseInt(canvas.dataset.totalClases || '0');
 
-    const impartidasTotal = realizadas + recuperadas;
+    const impartidasTotal = totalImpartidasDataset > 0 ? totalImpartidasDataset : (realizadas + recuperadas + justificadas);
 
     const centerValor = document.getElementById('center-label-valor');
     const centerSub = document.getElementById('center-label-sub');
@@ -442,7 +459,20 @@ function initStatusClasesChart() {
             responsive: true,
             maintainAspectRatio: false,
             cutout: '74%',
+            onClick: (event, activeElements) => {
+                if (activeElements && activeElements.length > 0 && totalClases > 0) {
+                    const idx = activeElements[0].index;
+                    if (idx === 0) {
+                        irAControlDocente('impartidas');
+                    } else if (idx === 1) {
+                        irAControlDocente('no_realizada');
+                    }
+                }
+            },
             onHover: (event, activeElements) => {
+                if (canvas) {
+                    canvas.style.cursor = (activeElements && activeElements.length > 0 && totalClases > 0) ? 'pointer' : 'default';
+                }
                 if (!centerValor || !centerSub) return;
                 const centerDetail = document.getElementById('center-label-detail');
 
@@ -498,4 +528,182 @@ window.filtrarStatusClasesPersonalizado = filtrarStatusClasesPersonalizado;
 window.cargarHorarioActual = cargarHorarioActual;
 window.cargarOcupacionGrid = cargarOcupacionGrid;
 window.cargarStatusClases = cargarStatusClases;
+
+function irAControlDocentePorEscuela(escuela, estado = '') {
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const baseUrl = window.DashboardConfig?.controlDocenteRoute || '/clases-no-realizadas';
+    const params = new URLSearchParams();
+    if (escuela) params.set('escuela', escuela);
+    if (estado) params.set('estado', estado);
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
+}
+window.irAControlDocentePorEscuela = irAControlDocentePorEscuela;
+
+function irAControlDocenteConBusqueda(search, estado = '') {
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const baseUrl = window.DashboardConfig?.controlDocenteRoute || '/clases-no-realizadas';
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (estado) params.set('estado', estado);
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
+}
+window.irAControlDocenteConBusqueda = irAControlDocenteConBusqueda;
+
+function initEscuelasChart() {
+    const canvas = document.getElementById('chart-escuelas-canvas');
+    if (!canvas || !window.Chart) return;
+
+    let escuelas = [];
+    try {
+        escuelas = JSON.parse(canvas.dataset.escuelas || '[]');
+    } catch (e) {
+        escuelas = [];
+    }
+
+    if (!Array.isArray(escuelas) || escuelas.length === 0) {
+        if (escuelasChartInstance) {
+            escuelasChartInstance.destroy();
+            escuelasChartInstance = null;
+        }
+        return;
+    }
+
+    if (escuelasChartInstance) {
+        escuelasChartInstance.destroy();
+    }
+
+    const fullNames = escuelas.map(e => e.nombre || 'Sin Escuela');
+    const labels = escuelas.map(e => {
+        let n = e.nombre || 'Sin Escuela';
+        const nombreCorto = n.replace(/^Escuela de\s+/i, '');
+        if (nombreCorto.length > 18) {
+            const words = nombreCorto.split(' ');
+            const mid = Math.ceil(words.length / 2);
+            return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+        }
+        return nombreCorto;
+    });
+    const dataImpartidas = escuelas.map(e => e.impartidas || 0);
+    const dataNoRegistradas = escuelas.map(e => e.no_registradas || 0);
+    const dataPcts = escuelas.map(e => e.pct || 0);
+
+    const ctx = canvas.getContext('2d');
+
+    escuelasChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Impartidas / Efectivas',
+                    data: dataImpartidas,
+                    backgroundColor: '#10B981',
+                    hoverBackgroundColor: '#059669',
+                    borderRadius: 5,
+                    maxBarThickness: 24,
+                    categoryPercentage: 0.65,
+                    barPercentage: 0.85,
+                    borderSkipped: false,
+                },
+                {
+                    label: 'No Registradas',
+                    data: dataNoRegistradas,
+                    backgroundColor: '#D12420',
+                    hoverBackgroundColor: '#950101',
+                    borderRadius: 5,
+                    maxBarThickness: 24,
+                    categoryPercentage: 0.65,
+                    barPercentage: 0.85,
+                    borderSkipped: false,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
+            onClick: (event, activeElements) => {
+                if (activeElements && activeElements.length > 0) {
+                    const idx = activeElements[0].index;
+                    const escName = fullNames[idx];
+                    const datasetIdx = activeElements[0].datasetIndex;
+                    const estado = datasetIdx === 1 ? 'no_realizada' : 'impartidas';
+                    irAControlDocentePorEscuela(escName, estado);
+                }
+            },
+            onHover: (event, activeElements) => {
+                if (canvas) {
+                    canvas.style.cursor = (activeElements && activeElements.length > 0) ? 'pointer' : 'default';
+                }
+            },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        boxWidth: 12,
+                        boxHeight: 12,
+                        useBorderRadius: true,
+                        borderRadius: 3,
+                        font: {
+                            weight: 'bold',
+                            size: 11
+                        }
+                    }
+                },
+                tooltip: {
+                    backgroundColor: '#1e293b',
+                    titleFont: { weight: 'bold', size: 12 },
+                    bodyFont: { size: 11 },
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: {
+                        title: function(context) {
+                            const idx = context[0].dataIndex;
+                            return fullNames[idx];
+                        },
+                        afterBody: function(context) {
+                            const idx = context[0].dataIndex;
+                            return `Cumplimiento: ${dataPcts[idx]}%`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: {
+                        font: { size: 10, weight: '600' },
+                        color: '#475569',
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    suggestedMax: 10,
+                    grid: { color: '#f1f5f9' },
+                    ticks: {
+                        precision: 0,
+                        font: { size: 10 },
+                        color: '#64748b',
+                    }
+                }
+            }
+        }
+    });
+}
+
 window.toggleModalReloj = toggleModalReloj;
+window.irAControlDocente = irAControlDocente;
+window.irAControlDocentePorEscuela = irAControlDocentePorEscuela;
+window.irAControlDocenteConBusqueda = irAControlDocenteConBusqueda;
+window.initEscuelasChart = initEscuelasChart;

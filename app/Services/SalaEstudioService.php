@@ -75,6 +75,7 @@ class SalaEstudioService
             $minutosTranscurridos = 0;
             $vencida = false;
             $proximaVencer = false;
+            $sancionado = false;
             if ($reserva->estado === 'activa' && $reserva->fecha_reserva && $reserva->hora) {
                 $inicioStr = ($reserva->fecha_reserva instanceof Carbon ? $reserva->fecha_reserva->format('Y-m-d') : $reserva->fecha_reserva) . ' ' . $reserva->hora;
                 $inicio = Carbon::parse($inicioStr);
@@ -82,6 +83,9 @@ class SalaEstudioService
 
                 if ($minutosTranscurridos >= 120) {
                     $vencida = true;
+                    if ($runResponsable !== 'N/A' && VetoSalaEstudio::estaVetado($runResponsable)) {
+                        $sancionado = true;
+                    }
                 } elseif ($minutosTranscurridos >= 105) {
                     $proximaVencer = true;
                 }
@@ -100,6 +104,7 @@ class SalaEstudioService
                 'minutos_transcurridos' => max(0, $minutosTranscurridos),
                 'vencida' => $vencida,
                 'proxima_vencer' => $proximaVencer,
+                'sancionado' => $sancionado,
                 'observaciones' => $reserva->observaciones,
             ];
         });
@@ -143,20 +148,126 @@ class SalaEstudioService
         $runConGuion = (is_numeric($dv) ? $runClean : (strlen($runBase) >= 7 ? substr($runBase, 0, -1) . '-' . $dv : $runClean));
         $runSinGuion = $runBase . (is_numeric($dv) ? '' : $dv);
 
-        $veto = VetoSalaEstudio::vetoActivo($runClean) ?? VetoSalaEstudio::vetoActivo($runBase);
-        if ($veto) {
+        $usuario = User::whereIn('run', [$runClean, $runBase, $runConGuion, $runSinGuion])->first();
+        $solicitante = Solicitante::on('tenant')->whereIn('run_solicitante', [$runClean, $runBase, $runConGuion, $runSinGuion])->first();
+        $profesor = Profesor::on('tenant')->whereIn('run_profesor', [$runClean, $runBase, $runConGuion, $runSinGuion])->first();
+
+        // Si el usuario existe en users o profesors pero aún no está en la tabla solicitantes del tenant,
+        // sincronizarlo automáticamente en solicitantes para respetar la clave foránea reservas_run_solicitante_foreign.
+        if (!$solicitante && ($usuario || $profesor)) {
+            $runSync = $usuario ? (string) $usuario->run : (string) $profesor->run_profesor;
+            $nombreSync = $usuario ? $usuario->name : $profesor->name;
+            $correoSync = ($usuario ? $usuario->email : $profesor->email) ?: ($runSync . '@temp.com');
+            $telefonoSync = ($usuario ? ($usuario->celular ?? null) : ($profesor->celular ?? null)) ?: '000000000';
+            $tipoSync = $profesor ? 'personal' : 'estudiante';
+
+            if (Solicitante::on('tenant')->where('correo', $correoSync)->where('run_solicitante', '!=', $runSync)->exists()) {
+                $correoSync = $runSync . '@temp.com';
+            }
+
+            $solicitante = Solicitante::on('tenant')->firstOrCreate(
+                ['run_solicitante' => $runSync],
+                [
+                    'nombre' => $nombreSync ?: 'Usuario ' . $runSync,
+                    'correo' => $correoSync,
+                    'telefono' => $telefonoSync,
+                    'tipo_solicitante' => $tipoSync,
+                    'activo' => true,
+                    'fecha_registro' => now(),
+                ]
+            );
+        }
+
+        $run = $solicitante ? $solicitante->run_solicitante : ($usuario ? $usuario->run : ($profesor ? $profesor->run_profesor : $runClean));
+        $nombreAlumno = $solicitante ? $solicitante->nombre : ($usuario ? $usuario->name : ($profesor ? $profesor->name : 'Usuario'));
+
+        // 1. PRIMERO: Verificar si ya hay una reserva activa del responsable en cualquier sala de estudio => DEVOLUCIÓN
+        // Importante: la devolución/liberación SIEMPRE debe permitirse aunque el estudiante ya haya superado las 2 horas o esté vetado.
+        $reservaActivaQuery = Reserva::on('tenant')
+            ->where('estado', 'activa')
+            ->where(function ($q) use ($runClean, $runBase, $runConGuion, $runSinGuion) {
+                $q->whereIn('run_solicitante', [$runClean, $runBase, $runConGuion, $runSinGuion])
+                  ->orWhereIn('run_profesor', [$runClean, $runBase, $runConGuion, $runSinGuion]);
+            });
+
+        if (!empty($idEspacioRaw) && $idEspacioRaw !== 'DESCONOCIDO') {
+            $reservaEnEspacio = (clone $reservaActivaQuery)->where('id_espacio', $idEspacioRaw)->orderBy('fecha_reserva', 'desc')->first();
+            $reservaActiva = $reservaEnEspacio ?? $reservaActivaQuery->orderBy('fecha_reserva', 'desc')->first();
+        } else {
+            $reservaActiva = $reservaActivaQuery->orderBy('fecha_reserva', 'desc')->first();
+        }
+
+        if ($reservaActiva) {
+            $inicioStr = ($reservaActiva->fecha_reserva instanceof Carbon ? $reservaActiva->fecha_reserva->format('Y-m-d') : $reservaActiva->fecha_reserva) . ' ' . $reservaActiva->hora;
+            $inicio = Carbon::parse($inicioStr);
+            $minutosTranscurridos = max(0, (int) $inicio->diffInMinutes(now(), false));
+
+            $sancionado = false;
+            $fechaFinVetoTxt = null;
+
+            // Primero liberar la reserva y el espacio para garantizar que NUNCA quede bloqueada la sala
+            if ($minutosTranscurridos > 120) {
+                $sancionado = true;
+                $fechaFinVetoTxt = now()->addDays(7)->format('d/m/Y');
+                $reservaActiva->observaciones = trim(($reservaActiva->observaciones ?? '') . " | Devuelta con atraso ({$minutosTranscurridos} min) - Bloqueo 1 semana aplicado");
+            } else {
+                $reservaActiva->observaciones = trim(($reservaActiva->observaciones ?? '') . ' | Sala devuelta mediante escáner a tiempo');
+            }
+
+            $reservaActiva->estado = 'finalizada';
+            $reservaActiva->hora_salida = now()->format('H:i:s');
+            $reservaActiva->save();
+
+            $espacioLiberado = Espacio::on('tenant')->where('id_espacio', $reservaActiva->id_espacio)->first();
+            if ($espacioLiberado) {
+                // Verificar si quedan otras reservas activas en el espacio
+                $otrasActivas = Reserva::on('tenant')
+                    ->where('id_espacio', $espacioLiberado->id_espacio)
+                    ->where('estado', 'activa')
+                    ->where('id_reserva', '!=', $reservaActiva->id_reserva)
+                    ->exists();
+
+                if (!$otrasActivas) {
+                    $espacioLiberado->estado = 'Disponible';
+                    $espacioLiberado->save();
+                }
+            }
+
+            // Si se pasó de las 2 horas (120 min), aplicar bloqueo de 1 semana (de forma segura, después de liberar la sala)
+            if ($sancionado) {
+                VetoSalaEstudio::aplicarVetoPorTiempoExcedido($run, $reservaActiva->id_reserva, $minutosTranscurridos, 7);
+            }
+
+            $mensaje = $sancionado
+                ? "Devolución registrada para {$nombreAlumno} en la sala {$reservaActiva->id_espacio}. ⚠️ SANCIÓN APLICADA: Superó el límite de 2 horas ({$minutosTranscurridos} min). Usuario bloqueado por 1 semana hasta el {$fechaFinVetoTxt}."
+                : "Devolución registrada exitosamente para {$nombreAlumno} en la sala {$reservaActiva->id_espacio} ({$minutosTranscurridos} min de uso).";
+
             return [
-                'success' => false,
-                'status' => 403,
-                'message' => '🚫 Acceso Denegado: Usuario vetado. Motivo: ' . $veto->observacion,
-                'vetado' => true,
+                'success' => true,
+                'status' => 200,
+                'devolucion' => true,
+                'sancionado' => $sancionado,
+                'minutos_transcurridos' => $minutosTranscurridos,
+                'fecha_fin_veto' => $fechaFinVetoTxt,
+                'nombre_estudiante' => $nombreAlumno,
+                'id_espacio' => $reservaActiva->id_espacio,
+                'message' => $mensaje,
             ];
         }
 
-        $usuario = User::whereIn('run', [$runClean, $runBase, $runConGuion, $runSinGuion])->first();
-        $solicitante = Solicitante::on('tenant')->whereIn('run_solicitante', [$runClean, $runBase, $runConGuion, $runSinGuion])->first();
-
-        $run = $solicitante ? $solicitante->run_solicitante : ($usuario ? $usuario->run : $runClean);
+        // 2. SEGUNDO: Si NO está devolviendo una sala, verificar si el usuario tiene bloqueo/veto activo para impedir NUEVAS reservas
+        $veto = VetoSalaEstudio::vetoActivo($runClean) ?? VetoSalaEstudio::vetoActivo($runBase);
+        if ($veto) {
+            $fechaFinObj = $veto->fecha_fin_veto ?? ($veto->fecha_veto ? $veto->fecha_veto->copy()->addDays(7) : null);
+            $hastaTxt = $fechaFinObj ? ' hasta el ' . $fechaFinObj->format('d/m/Y H:i') : '';
+            return [
+                'success' => false,
+                'status' => 403,
+                'message' => "🚫 Acceso Denegado: Usuario bloqueado{$hastaTxt}. Motivo: {$veto->observacion}",
+                'vetado' => true,
+                'fecha_fin_veto' => $fechaFinObj ? $fechaFinObj->format('d/m/Y H:i') : null,
+            ];
+        }
 
         if (!$usuario && !$solicitante && !empty($validated['nombre']) && !empty($validated['correo'])) {
             $solicitante = Solicitante::on('tenant')->create([
@@ -167,6 +278,7 @@ class SalaEstudioService
                 'tipo_solicitante' => $validated['tipo_solicitante'] ?? 'estudiante',
             ]);
             $run = $solicitante->run_solicitante;
+            $nombreAlumno = $solicitante->nombre;
         }
 
         if (!$usuario && !$solicitante) {
@@ -176,41 +288,6 @@ class SalaEstudioService
                 'requiere_registro' => true,
                 'run' => $runClean,
                 'message' => 'El usuario no se encuentra registrado. Por favor complete el registro.',
-            ];
-        }
-
-        $nombreAlumno = $solicitante ? $solicitante->nombre : ($usuario ? $usuario->name : 'Usuario');
-
-        // Verificar si ya hay una reserva activa del responsable en cualquier sala de estudio => DEVOLUCIÓN
-        $reservaActiva = Reserva::on('tenant')
-            ->where('estado', 'activa')
-            ->whereNull('hora_salida')
-            ->where(function ($q) use ($runClean, $runBase, $runConGuion, $runSinGuion) {
-                $q->whereIn('run_solicitante', [$runClean, $runBase, $runConGuion, $runSinGuion])
-                  ->orWhereIn('run_profesor', [$runClean, $runBase, $runConGuion, $runSinGuion]);
-            })
-            ->whereDate('fecha_reserva', today())
-            ->first();
-
-        if ($reservaActiva) {
-            $reservaActiva->estado = 'finalizada';
-            $reservaActiva->hora_salida = now()->format('H:i:s');
-            $reservaActiva->observaciones = trim(($reservaActiva->observaciones ?? '') . ' | Sala devuelta mediante escáner');
-            $reservaActiva->save();
-
-            $espacioLiberado = Espacio::on('tenant')->where('id_espacio', $reservaActiva->id_espacio)->first();
-            if ($espacioLiberado) {
-                $espacioLiberado->estado = 'Disponible';
-                $espacioLiberado->save();
-            }
-
-            return [
-                'success' => true,
-                'status' => 200,
-                'devolucion' => true,
-                'nombre_estudiante' => $nombreAlumno,
-                'id_espacio' => $reservaActiva->id_espacio,
-                'message' => "Devolución registrada exitosamente para {$nombreAlumno} en la sala {$reservaActiva->id_espacio}.",
             ];
         }
 
@@ -226,7 +303,6 @@ class SalaEstudioService
 
         $countReservasActivas = Reserva::on('tenant')
             ->where('estado', 'activa')
-            ->whereNull('hora_salida')
             ->where(function ($q) use ($runClean, $runBase, $runConGuion, $runSinGuion) {
                 $q->whereIn('run_solicitante', [$runClean, $runBase, $runConGuion, $runSinGuion])
                   ->orWhereIn('run_profesor', [$runClean, $runBase, $runConGuion, $runSinGuion]);
@@ -263,12 +339,31 @@ class SalaEstudioService
         $idEspacio = $espacio->id_espacio;
         $ahora = now();
 
+        // Garantizar que el registro exista en tenant.solicitantes justo antes de insertar en reservas
+        if (!Solicitante::on('tenant')->where('run_solicitante', $run)->exists()) {
+            $correoGarantizado = ($solicitante->correo ?? $usuario?->email ?? $profesor?->email) ?: ($run . '@temp.com');
+            if (Solicitante::on('tenant')->where('correo', $correoGarantizado)->where('run_solicitante', '!=', $run)->exists()) {
+                $correoGarantizado = $run . '_' . uniqid() . '@temp.com';
+            }
+            $solicitante = Solicitante::on('tenant')->create([
+                'run_solicitante' => $run,
+                'nombre' => $nombreAlumno ?: ('Usuario ' . $run),
+                'correo' => $correoGarantizado,
+                'telefono' => ($solicitante->telefono ?? $usuario?->celular ?? $profesor?->celular) ?: '000000000',
+                'tipo_solicitante' => $profesor ? 'personal' : 'estudiante',
+                'activo' => true,
+                'fecha_registro' => $ahora,
+            ]);
+            $run = $solicitante->run_solicitante;
+        }
+
         $nuevaReserva = Reserva::on('tenant')->create([
             'id_reserva' => Reserva::generarIdUnico(),
             'id_espacio' => $idEspacio,
             'run_solicitante' => $run,
             'fecha_reserva' => $ahora->toDateString(),
             'hora' => $ahora->format('H:i:s'),
+            'hora_salida' => $ahora->copy()->addHours(2)->format('H:i:s'), // Límite de 2 horas
             'estado' => 'activa',
             'tipo_reserva' => 'espontanea',
             'observaciones' => 'Sala de Estudio - Lector QR (2h max)',
@@ -289,7 +384,7 @@ class SalaEstudioService
     }
 
     /**
-     * Verificar en segundo plano reservas activas de salas de estudio para notificaciones.
+     * Verificar en segundo plano reservas activas de salas de estudio para notificaciones y bloqueos.
      */
     public function verificarNotificaciones(): array
     {
@@ -302,14 +397,14 @@ class SalaEstudioService
             ->where('estado', 'activa')
             ->where(function ($q) use ($espaciosEstudio) {
                 $q->whereIn('id_espacio', $espaciosEstudio)
-                  ->orWhere('observaciones', 'like', '%Sala de estudio%')
-                  ->orWhere('tipo_reserva', 'espontanea');
+                  ->orWhere('observaciones', 'like', '%Sala de estudio%');
             })
             ->whereDate('fecha_reserva', today())
             ->get();
 
         $advertenciasEnviadas = 0;
         $vencidosEnviadas = 0;
+        $bloqueosAplicados = 0;
 
         foreach ($reservasActivas as $reserva) {
             if ($reserva->fecha_reserva && $reserva->hora) {
@@ -319,10 +414,17 @@ class SalaEstudioService
 
                 $solicitante = Solicitante::on('tenant')->where('run_solicitante', $reserva->run_solicitante)->first();
                 $nombreAlumno = $solicitante ? $solicitante->nombre : ($reserva->run_solicitante ?? 'Alumno');
+                $runResponsable = $reserva->run_solicitante ?? $reserva->run_profesor;
 
                 if ($minutosTranscurridos >= 120) {
                     Notificacion::crearNotificacionSalaEstudioVencida($reserva, $nombreAlumno);
                     $vencidosEnviadas++;
+
+                    // Aplicar sanción de 1 semana si aún no está vetado
+                    if ($runResponsable && !VetoSalaEstudio::estaVetado($runResponsable)) {
+                        VetoSalaEstudio::aplicarVetoPorTiempoExcedido($runResponsable, $reserva->id_reserva, $minutosTranscurridos, 7);
+                        $bloqueosAplicados++;
+                    }
                 } elseif ($minutosTranscurridos >= 105) {
                     Notificacion::crearNotificacionSalaEstudioAdvertencia($reserva, $nombreAlumno);
                     $advertenciasEnviadas++;
@@ -333,6 +435,7 @@ class SalaEstudioService
         return [
             'advertencias_enviadas' => $advertenciasEnviadas,
             'vencidos_enviadas' => $vencidosEnviadas,
+            'bloqueos_aplicados' => $bloqueosAplicados,
         ];
     }
 }

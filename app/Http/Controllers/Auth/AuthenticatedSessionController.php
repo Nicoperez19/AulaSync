@@ -33,6 +33,13 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        $user = Auth::user();
+
+        // El equipo de soporte utiliza su propio dashboard, no el académico.
+        if ($user->hasRole('Soporte')) {
+            return redirect()->route('soporte.dashboard');
+        }
+
         // Verificar si hay una URL guardada por expiración de sesión
         $intendedUrl = $request->session()->get('url.intended');
         
@@ -47,9 +54,6 @@ class AuthenticatedSessionController extends Controller
         if ($formIntendedUrl && filter_var($formIntendedUrl, FILTER_VALIDATE_URL)) {
             return redirect($formIntendedUrl);
         }
-
-        // Obtener el usuario autenticado
-        $user = Auth::user();
 
         // DEBUG: Log de valores del usuario para diagnosticar redirección
         Log::info('🔐 Login - Datos del usuario', [
@@ -69,6 +73,13 @@ class AuthenticatedSessionController extends Controller
             ]);
 
             if ($user->id_sede) {
+                if (strtoupper($user->id_sede) === 'CCP' && !$user->isSuperAdmin()) {
+                    Log::warning('❌ Control Docente asignado a Concepción (inactiva)', ['run' => $user->run]);
+                    Auth::logout();
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                    return redirect()->route('login')->with('error', 'La sede de Concepción aún no se encuentra activa en el sistema. Por favor, contacta al administrador.');
+                }
                 return redirect()->route('sedes.redirect', ['sede' => $user->id_sede]);
             }
 
@@ -93,6 +104,14 @@ class AuthenticatedSessionController extends Controller
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
                 return redirect()->route('login')->with('error', 'Tu cuenta de docente no tiene una sede asignada. Por favor, contacta al administrador del sistema.');
+            }
+
+            if (strtoupper($user->id_sede) === 'CCP' && !$user->isSuperAdmin()) {
+                Log::warning('❌ Docente asignado a Concepción (inactiva)', ['run' => $user->run]);
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                return redirect()->route('login')->with('error', 'La sede de Concepción aún no se encuentra activa en el sistema. Por favor, contacta al administrador.');
             }
 
             $tenantService = app(\App\Services\TenantSessionService::class);
@@ -120,9 +139,16 @@ class AuthenticatedSessionController extends Controller
             return redirect()->route('docente.dashboard');
         }
 
-        // Si el usuario es Director con sede asignada, redirigir directamente
-        if ($user->hasRole('Director') && $user->id_sede) {
-            Log::info('✅ Director con sede asignada detectado, redirigiendo automáticamente', [
+        // Si el usuario tiene una sede específica asignada y NO es superusuario global, redirigir directamente a su sede
+        if ($user->id_sede && !$user->isSuperAdmin()) {
+            if (strtoupper($user->id_sede) === 'CCP') {
+                Log::warning('❌ Usuario asignado a Concepción (inactiva)', ['run' => $user->run]);
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+                return redirect()->route('login')->with('error', 'La sede de Concepción aún no se encuentra activa en el sistema. Por favor, contacta al administrador.');
+            }
+            Log::info('✅ Usuario con sede asignada detectado, redirigiendo automáticamente a su sede', [
                 'run' => $user->run,
                 'id_sede' => $user->id_sede,
             ]);

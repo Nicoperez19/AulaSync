@@ -50,6 +50,14 @@ class LoginRequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        return [
+            'run.required' => 'Ingresa tu RUN.',
+            'password.required' => 'Ingresa tu contraseña.',
+        ];
+    }
+
     /**
      * Attempt to authenticate the request's credentials.
      *
