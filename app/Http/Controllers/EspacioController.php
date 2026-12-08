@@ -477,15 +477,23 @@ class EspacioController extends Controller
             ]);
         }
 
-        // Obtener todas las planificaciones para este espacio en este día en el período actual
-        $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
-        $planificaciones = Planificacion_Asignatura::whereIn('id_espacio', $espaciosEquiv)
-            ->where('id_modulo', 'like', $codigoDia . '.%')
-            ->whereHas('horario', function ($q) use ($periodoActual) {
-                $q->where('periodo', $periodoActual);
-            })
-            ->pluck('id_modulo')
-            ->toArray();
+        // Obtener todas las planificaciones para este espacio en este día si la programación académica está vigente
+        $fechaConsulta = $request->filled('fecha') ? \Carbon\Carbon::parse($request->input('fecha')) : now();
+        $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod($fechaConsulta);
+        $planificaciones = [];
+        if (\App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($fechaConsulta, $periodoActual)) {
+            $queryPlan = Planificacion_Asignatura::whereIn('id_espacio', $espaciosEquiv)
+                ->where('id_modulo', 'like', $codigoDia . '.%')
+                ->whereHas('horario', function ($q) use ($periodoActual) {
+                    $q->where('periodo', $periodoActual);
+                });
+
+            if (Planificacion_Asignatura::tieneColumnaVigencia()) {
+                $queryPlan->vigentesEn($fechaConsulta);
+            }
+
+            $planificaciones = $queryPlan->pluck('id_modulo')->toArray();
+        }
 
         // Obtener reservas activas para este espacio en este día
         $fechaActual = now()->toDateString();

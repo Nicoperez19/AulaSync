@@ -240,27 +240,36 @@ class ReservaService
         $prefijoDia = $prefijosDias[$fechaReserva->dayOfWeek];
         $periodo = SemesterHelper::getCurrentPeriod($fechaReserva);
 
-        for ($modulo = $moduloInicial; $modulo <= $moduloFinal; ++$modulo) {
-            $idModulo = $prefijoDia . '.' . $modulo;
+        if (SemesterHelper::estaProgramacionAcademicaVigente($fechaReserva, $periodo)) {
+            $tieneVigencia = Planificacion_Asignatura::tieneColumnaVigencia();
 
-            $planificacion = Planificacion_Asignatura::with(['asignatura.profesor', 'asignatura.carrera', 'modulo'])
-                ->where('id_espacio', $espacioCodigo)
-                ->where('id_modulo', $idModulo)
-                ->whereHas('horario', function ($q) use ($periodo) {
-                    $q->where('periodo', $periodo);
-                })
-                ->first();
+            for ($modulo = $moduloInicial; $modulo <= $moduloFinal; ++$modulo) {
+                $idModulo = $prefijoDia . '.' . $modulo;
 
-            if ($planificacion) {
-                $conflictos[] = [
-                    'tipo' => 'planificacion',
-                    'modulo' => $modulo,
-                    'id_modulo' => $idModulo,
-                    'asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin nombre',
-                    'codigo' => $planificacion->asignatura->codigo_asignatura ?? '-',
-                    'profesor' => $planificacion->horario->profesor->name ?? 'Sin profesor',
-                    'carrera' => $planificacion->asignatura->carrera->nombre ?? '-',
-                ];
+                $queryPlan = Planificacion_Asignatura::with(['asignatura.profesor', 'asignatura.carrera', 'modulo'])
+                    ->where('id_espacio', $espacioCodigo)
+                    ->where('id_modulo', $idModulo)
+                    ->whereHas('horario', function ($q) use ($periodo) {
+                        $q->where('periodo', $periodo);
+                    });
+
+                if ($tieneVigencia) {
+                    $queryPlan->vigentesEn($fechaReserva);
+                }
+
+                $planificacion = $queryPlan->first();
+
+                if ($planificacion) {
+                    $conflictos[] = [
+                        'tipo' => 'planificacion',
+                        'modulo' => $modulo,
+                        'id_modulo' => $idModulo,
+                        'asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin nombre',
+                        'codigo' => $planificacion->asignatura->codigo_asignatura ?? '-',
+                        'profesor' => $planificacion->horario->profesor->name ?? 'Sin profesor',
+                        'carrera' => $planificacion->asignatura->carrera->nombre ?? '-',
+                    ];
+                }
             }
         }
 
@@ -449,14 +458,20 @@ class ReservaService
                 continue;
             }
 
-            // Validar clases programadas
-            if (!$esForzado) {
-                $periodoActual = SemesterHelper::getCurrentPeriod(Carbon::parse($fechaObjStr));
-                $claseConflicto = Planificacion_Asignatura::with(['asignatura', 'modulo'])
+            // Validar clases programadas solo si la programación académica sigue vigente en la fecha solicitada
+            $fechaReservaObj = Carbon::parse($fechaObjStr);
+            $periodoActual = SemesterHelper::getCurrentPeriod($fechaReservaObj);
+            if (!$esForzado && SemesterHelper::estaProgramacionAcademicaVigente($fechaReservaObj, $periodoActual)) {
+                $queryConflicto = Planificacion_Asignatura::with(['asignatura', 'modulo'])
                     ->where('id_espacio', $data['espacio'])
                     ->whereIn('id_modulo', $modulosReserva)
-                    ->whereHas('horario', fn ($q) => $q->where('periodo', $periodoActual))
-                    ->first();
+                    ->whereHas('horario', fn ($q) => $q->where('periodo', $periodoActual));
+
+                if (Planificacion_Asignatura::tieneColumnaVigencia()) {
+                    $queryConflicto->vigentesEn($fechaReservaObj);
+                }
+
+                $claseConflicto = $queryConflicto->first();
 
                 if ($claseConflicto) {
                     $nombreAsig = $claseConflicto->asignatura->nombre_asignatura ?? 'Clase programada';

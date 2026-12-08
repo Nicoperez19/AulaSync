@@ -38,7 +38,7 @@ class PeriodoAcademicoSeeder extends Seeder
                 'anio' => 2026,
                 'semestre' => 2,
                 'fecha_inicio' => '2026-07-27',
-                'fecha_fin' => '2026-12-18',
+                'fecha_fin' => '2026-12-05',
                 'activo' => true,
             ],
         ];

@@ -367,11 +367,18 @@ class SolicitanteController extends Controller
             }
 
             // Verificar módulos consecutivos disponibles (incluyendo reservas activas)
-            $planificaciones = Planificacion_Asignatura::on('tenant')
-                ->where('id_espacio', $request->id_espacio)
-                ->where('id_modulo', 'like', $codigoDia . '.%')
-                ->pluck('id_modulo')
-                ->toArray();
+            $planificaciones = [];
+            $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
+            if (\App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)) {
+                $planificaciones = Planificacion_Asignatura::on('tenant')
+                    ->where('id_espacio', $request->id_espacio)
+                    ->where('id_modulo', 'like', $codigoDia . '.%')
+                    ->whereHas('horario', function ($q) use ($periodoActual) {
+                        $q->where('periodo', $periodoActual);
+                    })
+                    ->pluck('id_modulo')
+                    ->toArray();
+            }
 
             // Obtener reservas activas para este espacio en este día
             $reservasActivas = Reserva::on('tenant')
@@ -634,11 +641,19 @@ class SolicitanteController extends Controller
      */
     private function obtenerInfoProximaClase($moduloCodigo, $espacioId)
     {
+        $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
+        if (!\App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)) {
+            return null;
+        }
+
         // Usar explícitamente la conexión 'tenant'
         $planificacion = Planificacion_Asignatura::on('tenant')
             ->with(['asignatura', 'horario.profesor', 'modulo'])
             ->where('id_espacio', $espacioId)
             ->where('id_modulo', $moduloCodigo)
+            ->whereHas('horario', function ($q) use ($periodoActual) {
+                $q->where('periodo', $periodoActual);
+            })
             ->first();
 
         if ($planificacion) {

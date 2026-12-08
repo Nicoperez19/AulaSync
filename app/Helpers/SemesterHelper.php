@@ -8,6 +8,9 @@ use Carbon\Carbon;
 
 class SemesterHelper
 {
+    public const SECOND_SEMESTER_END_MONTH = 12;
+    public const SECOND_SEMESTER_END_DAY = 5;
+
     protected static array $reconciledTenants = [];
 
     /**
@@ -171,7 +174,7 @@ class SemesterHelper
             return $periodo->fecha_fin;
         }
         
-        return Carbon::create($year + 1, 2, 28); // Fin de febrero del año siguiente
+        return Carbon::create($year, self::SECOND_SEMESTER_END_MONTH, self::SECOND_SEMESTER_END_DAY);
     }
 
     /**
@@ -411,7 +414,7 @@ class SemesterHelper
 
             $fin = $model && $model->fecha_fin
                 ? Carbon::parse($model->fecha_fin)->endOfDay()
-                : Carbon::create($anio, 12, 31)->endOfDay();
+                : Carbon::create($anio, self::SECOND_SEMESTER_END_MONTH, self::SECOND_SEMESTER_END_DAY)->endOfDay();
         }
 
         return [
@@ -419,6 +422,44 @@ class SemesterHelper
             'fin' => $fin,
             'model' => $model,
         ];
+    }
+
+    /**
+     * Determina si la programación académica almacenada (Planificacion_Asignatura)
+     * sigue vigente para una fecha dada.
+     *
+     * Para el segundo semestre regular, la programación académica tiene como fecha
+     * de término máxima el 05 de diciembre del año correspondiente, permitiendo
+     * generar reservas temporales posteriores a dicho período sin conflictos.
+     *
+     * @param Carbon|string|null $fecha
+     * @param string|null $periodo
+     * @return bool
+     */
+    public static function estaProgramacionAcademicaVigente($fecha = null, ?string $periodo = null): bool
+    {
+        $fechaObj = $fecha ? Carbon::parse($fecha)->startOfDay() : Carbon::today();
+        $periodo = $periodo ?: self::getCurrentPeriod($fechaObj);
+
+        $partes = explode('-', trim($periodo));
+        if (count($partes) !== 2) {
+            return false;
+        }
+
+        $anio = (int) $partes[0];
+        $semestre = (int) $partes[1];
+        $limites = self::getLimitesPeriodo($periodo);
+        $inicio = $limites['inicio']->copy()->startOfDay();
+        $fin = $limites['fin']->copy()->endOfDay();
+
+        if ($semestre === 2) {
+            $topeSem2 = Carbon::create($anio, self::SECOND_SEMESTER_END_MONTH, self::SECOND_SEMESTER_END_DAY)->endOfDay();
+            if ($fin->gt($topeSem2)) {
+                $fin = $topeSem2;
+            }
+        }
+
+        return $fechaObj->gte($inicio) && $fechaObj->lte($fin);
     }
 
     /**

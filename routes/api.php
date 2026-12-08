@@ -743,18 +743,26 @@ Route::get('/espacios-disponibles/{fecha}/{moduloInicio}/{moduloFin}', function 
         $horaInicio = $primerModuloObj ? substr($primerModuloObj->hora_inicio, 0, 5) : ($modulosBase[$inicioNum]['inicio'] ?? '08:10');
         $horaFin = $ultimoModuloObj ? substr($ultimoModuloObj->hora_termino, 0, 5) : ($modulosBase[$finNum]['termino'] ?? '20:00');
 
-        $espaciosDisponibles = $espacios->filter(function ($espacio) use ($fecha, $modulosIds, $modulosAVerificar, $prefijoDia) {
-            // 1. Verificar planificaciones normales
-            foreach ($modulosIds as $moduloId) {
-                $planificadoQuery = \App\Models\Planificacion_Asignatura::where('id_espacio', $espacio->id_espacio)
-                    ->where('id_modulo', $moduloId);
+        $periodoFecha = \App\Helpers\SemesterHelper::getCurrentPeriod($fechaParsed);
+        $programacionVigente = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($fechaParsed, $periodoFecha);
 
-                if (\App\Models\Planificacion_Asignatura::tieneColumnaVigencia()) {
-                    $planificadoQuery = $planificadoQuery->vigentesEn($fecha);
-                }
+        $espaciosDisponibles = $espacios->filter(function ($espacio) use ($fecha, $modulosIds, $modulosAVerificar, $prefijoDia, $programacionVigente, $periodoFecha) {
+            // 1. Verificar planificaciones normales solo si la programación académica está vigente en la fecha
+            if ($programacionVigente) {
+                foreach ($modulosIds as $moduloId) {
+                    $planificadoQuery = \App\Models\Planificacion_Asignatura::where('id_espacio', $espacio->id_espacio)
+                        ->where('id_modulo', $moduloId)
+                        ->whereHas('horario', function ($q) use ($periodoFecha) {
+                            $q->where('periodo', $periodoFecha);
+                        });
 
-                if ($planificadoQuery->exists()) {
-                    return false;
+                    if (\App\Models\Planificacion_Asignatura::tieneColumnaVigencia()) {
+                        $planificadoQuery = $planificadoQuery->vigentesEn($fecha);
+                    }
+
+                    if ($planificadoQuery->exists()) {
+                        return false;
+                    }
                 }
             }
 

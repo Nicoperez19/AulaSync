@@ -107,27 +107,34 @@ class ReservasController extends Controller
         $fechaReserva = Carbon::parse($request->fecha_reserva);
         $diasSemana = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
         $diaReserva = $diasSemana[$fechaReserva->dayOfWeek];
-        $periodoActual = SemesterHelper::getCurrentPeriod();
+        $periodoActual = SemesterHelper::getCurrentPeriod($fechaReserva);
 
-        $claseConflicto = Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
-            ->where('id_espacio', $request->id_espacio)
-            ->whereHas('horario', fn ($q) => $q->where('periodo', $periodoActual))
-            ->whereHas('modulo', fn ($q) => $q
-                ->where('dia', $diaReserva)
-                ->where('hora_inicio', '<=', $horaReserva)
-                ->where('hora_termino', '>', $horaReserva)
-            )
-            ->first();
+        if (SemesterHelper::estaProgramacionAcademicaVigente($fechaReserva, $periodoActual)) {
+            $queryConflicto = Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
+                ->where('id_espacio', $request->id_espacio)
+                ->whereHas('horario', fn ($q) => $q->where('periodo', $periodoActual))
+                ->whereHas('modulo', fn ($q) => $q
+                    ->where('dia', $diaReserva)
+                    ->where('hora_inicio', '<=', $horaReserva)
+                    ->where('hora_termino', '>', $horaReserva)
+                );
 
-        if ($claseConflicto) {
-            $nombreAsig = $claseConflicto->asignatura->nombre_asignatura ?? 'Clase programada';
-            $horaInicio = $claseConflicto->modulo->hora_inicio ?? '-';
-            $horaTermino = $claseConflicto->modulo->hora_termino ?? '-';
-            Log::info("⛔ Reserva (store) bloqueada por clase programada en espacio {$request->id_espacio}, hora {$horaReserva}, período {$periodoActual}");
+            if (Planificacion_Asignatura::tieneColumnaVigencia()) {
+                $queryConflicto->vigentesEn($fechaReserva);
+            }
 
-            return redirect()->route('reservas.index')->withErrors([
-                'clase_programada' => "No es posible realizar la reserva: el espacio tiene una clase programada ({$nombreAsig}) en el horario {$horaInicio} - {$horaTermino} del período {$periodoActual}.",
-            ]);
+            $claseConflicto = $queryConflicto->first();
+
+            if ($claseConflicto) {
+                $nombreAsig = $claseConflicto->asignatura->nombre_asignatura ?? 'Clase programada';
+                $horaInicio = $claseConflicto->modulo->hora_inicio ?? '-';
+                $horaTermino = $claseConflicto->modulo->hora_termino ?? '-';
+                Log::info("⛔ Reserva (store) bloqueada por clase programada en espacio {$request->id_espacio}, hora {$horaReserva}, período {$periodoActual}");
+
+                return redirect()->route('reservas.index')->withErrors([
+                    'clase_programada' => "No es posible realizar la reserva: el espacio tiene una clase programada ({$nombreAsig}) en el horario {$horaInicio} - {$horaTermino} del período {$periodoActual}.",
+                ]);
+            }
         }
 
         $reserva = Reserva::create($reservaData);
