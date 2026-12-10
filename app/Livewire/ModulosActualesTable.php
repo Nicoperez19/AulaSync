@@ -480,21 +480,23 @@ class ModulosActualesTable extends Component
 
         // Obtener todas las planificaciones futuras para este espacio hoy
         $prefijoDia = strtoupper(substr($diaKey, 0, 2));
-        $planificacionesFuturas = Planificacion_Asignatura::whereHas('horario', function ($q) use ($periodo) {
-            $q->where('periodo', $periodo);
-        })
-            ->where('id_espacio', $idEspacio)
-            ->where('id_modulo', 'like', $prefijoDia . '.%')
-            ->get()
-            ->map(function ($plan) {
-                $moduloParts = explode('.', $plan->id_modulo);
-                return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
+        $planificacionesFuturas = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+            ? Planificacion_Asignatura::whereHas('horario', function ($q) use ($periodo) {
+                $q->where('periodo', $periodo);
             })
-            ->filter(function ($numModulo) use ($moduloActualNumero) {
-                return $numModulo > $moduloActualNumero;
-            })
-            ->sort()
-            ->values();
+                ->where('id_espacio', $idEspacio)
+                ->where('id_modulo', 'like', $prefijoDia . '.%')
+                ->get()
+                ->map(function ($plan) {
+                    $moduloParts = explode('.', $plan->id_modulo);
+                    return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
+                })
+                ->filter(function ($numModulo) use ($moduloActualNumero) {
+                    return $numModulo > $moduloActualNumero;
+                })
+                ->sort()
+                ->values()
+            : collect();
 
         // Obtener reservas futuras
         $reservasFuturas = $reservasEspacio->filter(function ($reserva) {
@@ -625,17 +627,31 @@ class ModulosActualesTable extends Component
                 ]);
 
                 // 1. Obtener planificaciones activas para el módulo actual (OPTIMIZADO)
-                // Si es feriado, no cargar planificaciones regulares
+                // Si es feriado o la programación académica ya finalizó, no cargar planificaciones regulares
                 $planificacionesActivas = collect();
+                $planificacionesColaboradores = collect();
+                $todasLasPlanificaciones = collect();
                 if (!$this->esFeriado && $moduloDB && !$this->periodoNoIniciado) {
-                    $planificacionesActivas = Planificacion_Asignatura::where('id_modulo', $idModulo)
-                        ->whereHas('horario', function ($query) use ($periodo) {
-                            $query->where('periodo', $periodo);
-                        })
-                        ->with(['asignatura.profesor', 'horario.profesor', 'asignatura.carrera'])
-                        ->get()
-                        ->keyBy('id_espacio');
+                    if (SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)) {
+                        $planificacionesActivas = Planificacion_Asignatura::where('id_modulo', $idModulo)
+                            ->whereHas('horario', function ($query) use ($periodo) {
+                                $query->where('periodo', $periodo);
+                            })
+                            ->with(['asignatura.profesor', 'horario.profesor', 'asignatura.carrera'])
+                            ->get()
+                            ->keyBy('id_espacio');
 
+                        // Pre-cargar planificaciones del período SOLO para el día actual y espacios relevantes
+                        $idsEspacios = $this->pisos->flatMap(fn($p) => $p->espacios->pluck('id_espacio'));
+                        $todasLasPlanificaciones = Planificacion_Asignatura::with(['modulo'])
+                            ->whereIn('id_espacio', $idsEspacios)
+                            ->where('id_modulo', 'like', $prefijoDia . '.%')
+                            ->whereHas('horario', function ($q) use ($periodo) {
+                                $q->where('periodo', $periodo);
+                            })
+                            ->get()
+                            ->groupBy('id_asignatura');
+                    }
 
                     // Obtener planificaciones de profesores colaboradores vigentes del período actual
                     $planificacionesColaboradores = PlanificacionProfesorColaborador::with([
@@ -653,21 +669,7 @@ class ModulosActualesTable extends Component
                             return $plan->profesorColaborador
                                 && SemesterHelper::perteneceColaboradorAPeriodo($plan->profesorColaborador, $periodo, $plan);
                         });
-
-                    // Pre-cargar planificaciones del período SOLO para el día actual y espacios relevantes
-                    $idsEspacios = $this->pisos->flatMap(fn($p) => $p->espacios->pluck('id_espacio'));
-                    $todasLasPlanificaciones = Planificacion_Asignatura::with(['modulo'])
-                        ->whereIn('id_espacio', $idsEspacios)
-                        ->where('id_modulo', 'like', $prefijoDia . '.%')
-                        ->whereHas('horario', function ($q) use ($periodo) {
-                            $q->where('periodo', $periodo);
-                        })
-                        ->get()
-                        ->groupBy('id_asignatura');
                 } else {
-                    $planificacionesActivas = collect();
-                    $planificacionesColaboradores = collect();
-                    $todasLasPlanificaciones = collect();
                     $reservasProfesoresPendientes = collect();
                 }
 

@@ -56,8 +56,9 @@ class ApiReservaController extends Controller
             $hoyFecha = $ahora->toDateString();
             $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
 
-            $tieneClaseProgramada = DB::connection('tenant')
-                ->table('planificacion_asignaturas as pa')
+            $tieneClaseProgramada = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($hoyFecha, $periodoActual)
+                ? DB::connection('tenant')
+                    ->table('planificacion_asignaturas as pa')
                 ->join('horarios as h', 'pa.id_horario', '=', 'h.id_horario')
                 ->join('modulos as m', 'pa.id_modulo', '=', 'm.id_modulo')
                 ->where('pa.id_espacio', $espacioId)
@@ -74,7 +75,8 @@ class ApiReservaController extends Controller
                 ->whereIn('m.dia', $diasPosibles)
                 ->where('m.hora_inicio', '<=', $ahoraMas60)
                 ->where('m.hora_termino', '>=', $ahora->format('H:i:s'))
-                ->exists();
+                ->exists()
+                : false;
 
             if (!$tieneClaseProgramada) {
                 $tieneClaseProgramada = DB::connection('tenant')
@@ -180,8 +182,9 @@ class ApiReservaController extends Controller
             $hoyFecha = $horaActual->toDateString();
             $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
 
-            $tieneClase = DB::connection('tenant')
-                ->table('planificacion_asignaturas as pa')
+            $tieneClase = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($hoyFecha, $periodoActual)
+                ? DB::connection('tenant')
+                    ->table('planificacion_asignaturas as pa')
                 ->join('horarios as h', 'pa.id_horario', '=', 'h.id_horario')
                 ->join('modulos as m', 'pa.id_modulo', '=', 'm.id_modulo')
                 ->join('asignaturas as a', 'pa.id_asignatura', '=', 'a.id_asignatura')
@@ -202,7 +205,8 @@ class ApiReservaController extends Controller
                 ->where('m.hora_termino', '>=', $horaActualStr)
                 ->orderBy('m.hora_inicio', 'asc')
                 ->select('a.id_asignatura', 'a.nombre_asignatura', 'm.id_modulo', 'm.hora_inicio', 'm.hora_termino')
-                ->first();
+                ->first()
+                : null;
 
             // 1.b. Si no se encontró en planificación regular, verificar si es Profesor Colaborador en este espacio
             if (!$tieneClase) {
@@ -986,7 +990,8 @@ class ApiReservaController extends Controller
 
             // 1️⃣ VALIDACIÓN: Verificar que hay clase programada en este espacio/horario del semestre activo
             // Esto asegura que el profesor que llega tiene horario en ese espacio
-            $tieneClaseProgramada = DB::connection('tenant')->table('planificacion_asignaturas as pa')
+            $tieneClaseProgramada = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($hoyFecha, $periodoActual)
+                ? DB::connection('tenant')->table('planificacion_asignaturas as pa')
                 ->join('horarios as h', 'pa.id_horario', '=', 'h.id_horario')
                 ->join('modulos as m', 'pa.id_modulo', '=', 'm.id_modulo')
                 ->join('asignaturas as a', 'pa.id_asignatura', '=', 'a.id_asignatura')
@@ -1005,7 +1010,8 @@ class ApiReservaController extends Controller
                           ->where('m.hora_termino', '>=', $horaActualStr);
                 })
                 ->select('pa.id_asignatura', 'a.nombre_asignatura', 'm.hora_inicio', 'm.hora_termino', 'pa.id_modulo')
-                ->first();
+                ->first()
+                : null;
 
             if (!$tieneClaseProgramada) {
                 return response()->json([

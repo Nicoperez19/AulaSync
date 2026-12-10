@@ -72,12 +72,16 @@ class DashboardController extends Controller
         $prefijo = $indexDia !== false ? $prefijosDias[$indexDia] : 'LU';
         $idModulo = $prefijo.'.'.$moduloActualNum;
 
-        $asignaciones = Planificacion_Asignatura::with(['espacio.piso', 'asignatura', 'horario.profesor'])
-            ->where('id_modulo', $idModulo)
-            ->whereHas('horario', function ($q) use ($periodo) {
-                $q->where('periodo', $periodo);
-            })
-            ->get();
+        $programacionVigente = SemesterHelper::estaProgramacionAcademicaVigente($fechaHoy, $periodo);
+
+        $asignaciones = $programacionVigente
+            ? Planificacion_Asignatura::with(['espacio.piso', 'asignatura', 'horario.profesor'])
+                ->where('id_modulo', $idModulo)
+                ->whereHas('horario', function ($q) use ($periodo) {
+                    $q->where('periodo', $periodo);
+                })
+                ->get()
+            : collect();
 
         $asignacionesColaboradores = PlanificacionProfesorColaborador::with(['espacio.piso', 'profesorColaborador.profesor', 'profesorColaborador.asignatura'])
             ->where('id_modulo', $idModulo)
@@ -388,16 +392,18 @@ class DashboardController extends Controller
         $horaLimiteProxima = Carbon::parse($fechaHoy . ' ' . $horaAhora)->addMinutes(15)->format('H:i:s');
         $diasPosibles = array_unique([$diaActual, $diaNormalizado, 'miércoles', 'miercoles', 'sábado', 'sabado']);
 
-        $planificacionesRegularesProximas = Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
-            ->whereHas('horario', function ($query) use ($periodo) {
-                $query->where('periodo', $periodo);
-            })
-            ->whereHas('modulo', function ($query) use ($horaAhora, $horaLimiteProxima, $diasPosibles) {
-                $query->whereIn('dia', $diasPosibles)
-                    ->where('hora_inicio', '>=', $horaAhora)
-                    ->where('hora_inicio', '<=', $horaLimiteProxima);
-            })
-            ->get();
+        $planificacionesRegularesProximas = $programacionVigente
+            ? Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+                ->whereHas('horario', function ($query) use ($periodo) {
+                    $query->where('periodo', $periodo);
+                })
+                ->whereHas('modulo', function ($query) use ($horaAhora, $horaLimiteProxima, $diasPosibles) {
+                    $query->whereIn('dia', $diasPosibles)
+                        ->where('hora_inicio', '>=', $horaAhora)
+                        ->where('hora_inicio', '<=', $horaLimiteProxima);
+                })
+                ->get()
+            : collect();
 
         $colaboradoresProximos = PlanificacionProfesorColaborador::with(['modulo', 'espacio', 'profesorColaborador.profesor', 'profesorColaborador.asignatura'])
             ->whereHas('modulo', function ($query) use ($horaAhora, $horaLimiteProxima, $diasPosibles) {

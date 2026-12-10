@@ -156,8 +156,10 @@ class DetectarClasesNoRealizadas extends Command
 
             $this->info("  [{$tenant->database}] Módulos a verificar: " . implode(', ', $modulosParaVerificar));
 
-            // Obtener planificaciones de los módulos a verificar
-            $planificaciones = $this->obtenerPlanificacionesModulos($prefijoDia, $modulosParaVerificar, $periodo);
+            // Obtener planificaciones de los módulos a verificar solo si la programación académica está vigente
+            $planificaciones = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($fechaActual, $periodo)
+                ? $this->obtenerPlanificacionesModulos($prefijoDia, $modulosParaVerificar, $periodo)
+                : collect();
 
             $clasesNoRealizadasDetectadas = 0;
             $atrasosDetectados = 0;

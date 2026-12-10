@@ -292,6 +292,12 @@ class HorariosController extends Controller
             $id_espacio = $request->input('id_espacio');
             $periodo = SemesterHelper::getCurrentPeriod();
 
+            if (!SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)) {
+                return response()->json([
+                    'horarios' => []
+                ]);
+            }
+
             $query = Planificacion_Asignatura::with(['asignatura', 'horario.profesor', 'modulo', 'espacio'])
                 ->whereHas('horario', function ($q) use ($periodo) {
                     $q->where('periodo', $periodo);

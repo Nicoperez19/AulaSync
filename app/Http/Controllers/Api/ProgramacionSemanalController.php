@@ -37,6 +37,22 @@ class ProgramacionSemanalController extends Controller
             // Obtener el período actual
             $periodo = SemesterHelper::getCurrentPeriod();
 
+            if (!SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)) {
+                return response()->json([
+                    'success' => true,
+                    'data' => [
+                        'espacio' => [
+                            'id' => $espacio->id_espacio,
+                            'nombre' => $espacio->nombre_espacio,
+                            'tipo' => $espacio->tipo_espacio,
+                            'capacidad_maxima' => $espacio->capacidad_maxima,
+                        ],
+                        'periodo' => $periodo,
+                        'programacion_semanal' => [],
+                    ]
+                ], 200);
+            }
+
             // Obtener la programación semanal (con distinct para evitar duplicados)
             $programacion = Planificacion_Asignatura::with([
                 'modulo',

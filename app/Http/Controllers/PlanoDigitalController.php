@@ -172,25 +172,28 @@ class PlanoDigitalController extends Controller
             }
 
             $idModuloActual = $codigoDia . '.' . $moduloActualNumero;
+            $periodoActual = SemesterHelper::getCurrentPeriod();
 
-            $planificaciones = Planificacion_Asignatura::with(['horario.profesor', 'espacio', 'modulo', 'asignatura'])
-                ->where('id_modulo', $idModuloActual)
-                ->whereHas('horario', function ($query) {
-                    $query->where('periodo', SemesterHelper::getCurrentPeriod());
-                })
-                ->get()
-                ->toBase()
-                ->map(function ($planificacion) {
-                    $codigo = $planificacion->modulo?->id_modulo ? explode('.', $planificacion->modulo->id_modulo)[1] ?? '—' : '—';
-                    $nombreDocente = $planificacion->horario?->profesor?->name ?? 'Docente no asignado';
-                    return [
-                        'codigo' => strtoupper($codigo),
-                        'docente' => trim(mb_convert_case($nombreDocente, MB_CASE_TITLE, 'UTF-8')),
-                        'asignatura' => trim($planificacion->asignatura?->nombre_asignatura ?? 'Sin asignatura'),
-                        'id_espacio' => trim($planificacion->espacio?->id_espacio ?? $planificacion->id_espacio ?? '—'),
-                        'sala' => trim($planificacion->espacio?->nombre_espacio ?? $planificacion->espacio?->codigo_espacio ?? 'Sala no asignada'),
-                    ];
-                });
+            $planificaciones = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)
+                ? Planificacion_Asignatura::with(['horario.profesor', 'espacio', 'modulo', 'asignatura'])
+                    ->where('id_modulo', $idModuloActual)
+                    ->whereHas('horario', function ($query) use ($periodoActual) {
+                        $query->where('periodo', $periodoActual);
+                    })
+                    ->get()
+                    ->toBase()
+                    ->map(function ($planificacion) {
+                        $codigo = $planificacion->modulo?->id_modulo ? explode('.', $planificacion->modulo->id_modulo)[1] ?? '—' : '—';
+                        $nombreDocente = $planificacion->horario?->profesor?->name ?? 'Docente no asignado';
+                        return [
+                            'codigo' => strtoupper($codigo),
+                            'docente' => trim(mb_convert_case($nombreDocente, MB_CASE_TITLE, 'UTF-8')),
+                            'asignatura' => trim($planificacion->asignatura?->nombre_asignatura ?? 'Sin asignatura'),
+                            'id_espacio' => trim($planificacion->espacio?->id_espacio ?? $planificacion->id_espacio ?? '—'),
+                            'sala' => trim($planificacion->espacio?->nombre_espacio ?? $planificacion->espacio?->codigo_espacio ?? 'Sala no asignada'),
+                        ];
+                    })
+                : collect();
 
             $profesoresColaboradores = PlanificacionProfesorColaborador::with(['profesorColaborador.profesor', 'profesorColaborador.asignatura', 'espacio', 'modulo'])
                 ->where('id_modulo', $idModuloActual)
@@ -521,20 +524,21 @@ class PlanoDigitalController extends Controller
         // Obtener la hora actual
         $horaActual = Carbon::now()->format('H:i:s');
 
-        // Obtener planificaciones de asignaturas regulares
-        $planificacionesRegulares = Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
-
-            ->where('id_modulo', $moduloActual->id_modulo)
-            ->whereHas('horario', function ($query) use ($periodo) {
-                $query->where('periodo', $periodo);
-            })
-            ->whereHas('modulo', function ($query) use ($horaActual) {
-                $query->where('hora_termino', '>=', $horaActual);  // Solo módulos que no han terminado
-            })
-            ->whereHas('espacio', function ($query) use ($mapa) {
-                $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
-            })
-            ->get();
+        // Obtener planificaciones de asignaturas regulares solo si la programación académica está vigente
+        $planificacionesRegulares = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+            ? Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+                ->where('id_modulo', $moduloActual->id_modulo)
+                ->whereHas('horario', function ($query) use ($periodo) {
+                    $query->where('periodo', $periodo);
+                })
+                ->whereHas('modulo', function ($query) use ($horaActual) {
+                    $query->where('hora_termino', '>=', $horaActual);  // Solo módulos que no han terminado
+                })
+                ->whereHas('espacio', function ($query) use ($mapa) {
+                    $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
+                })
+                ->get()
+            : collect();
 
         // Obtener planificaciones de profesores colaboradores (solo vigentes en el semestre activo)
         $planificacionesTemporales = PlanificacionProfesorColaborador::with(['profesorColaborador', 'modulo', 'espacio'])
@@ -576,30 +580,31 @@ class PlanoDigitalController extends Controller
             $horaFinBusqueda = $horaActual->copy()->addMinutes(15)->format('H:i:s');
         }
 
-        // Obtener planificaciones regulares próximas
-        $planificacionesRegularesProximas = Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+        // Obtener planificaciones regulares próximas solo si la programación académica está vigente
+        $planificacionesRegularesProximas = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+            ? Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+                ->whereHas('horario', function ($query) use ($periodo) {
+                    $query->where('periodo', $periodo);
+                })
+                ->whereHas('modulo', function ($query) use ($horaInicioBusqueda, $horaFinBusqueda, $diasPosibles, $esRangoEspecial) {
+                    $query->whereIn('dia', $diasPosibles);
 
-            ->whereHas('horario', function ($query) use ($periodo) {
-                $query->where('periodo', $periodo);
-            })
-            ->whereHas('modulo', function ($query) use ($horaInicioBusqueda, $horaFinBusqueda, $diasPosibles, $esRangoEspecial) {
-                $query->whereIn('dia', $diasPosibles);
-
-                if ($esRangoEspecial) {
-                    // Para el rango 05:00-05:10, buscar módulos que empiecen a las 05:10
-                    $query->where('hora_inicio', '=', '05:10:00');
-                } else {
-                    // Para otros horarios, buscar módulos que empiecen en los próximos 15 minutos
-                    // IMPORTANTE: >= para incluir clases que comienzan AHORA también
-                    $query
-                        ->where('hora_inicio', '>=', $horaInicioBusqueda)
-                        ->where('hora_inicio', '<=', $horaFinBusqueda);
-                }
-            })
-            ->whereHas('espacio', function ($query) use ($mapa) {
-                $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
-            })
-            ->get();
+                    if ($esRangoEspecial) {
+                        // Para el rango 05:00-05:10, buscar módulos que empiecen a las 05:10
+                        $query->where('hora_inicio', '=', '05:10:00');
+                    } else {
+                        // Para otros horarios, buscar módulos que empiecen en los próximos 15 minutos
+                        // IMPORTANTE: >= para incluir clases que comienzan AHORA también
+                        $query
+                            ->where('hora_inicio', '>=', $horaInicioBusqueda)
+                            ->where('hora_inicio', '<=', $horaFinBusqueda);
+                    }
+                })
+                ->whereHas('espacio', function ($query) use ($mapa) {
+                    $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
+                })
+                ->get()
+            : collect();
 
         // Obtener planificaciones de profesores colaboradores próximas (solo vigentes en el semestre activo)
         $planificacionesTemporalesProximas = PlanificacionProfesorColaborador::with(['profesorColaborador', 'modulo', 'espacio'])
@@ -800,24 +805,26 @@ class PlanoDigitalController extends Controller
             $espacios = Espacio::all();
             $horaLimite = $horaActual->copy()->addMinutes(15)->format('H:i:s');
 
-            $planificacionesActivasYProximas = Planificacion_Asignatura::with(['modulo', 'espacio', 'asignatura', 'horario.profesor'])
-                ->whereHas('horario', function ($query) use ($periodo) {
-                    $query->where('periodo', $periodo);
-                })
-                ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr, $horaLimite) {
-                    $query->where('dia', $diaActual)
-                        ->where(function($q) use ($horaActualStr, $horaLimite) {
-                            $q->where(function($q2) use ($horaActualStr) {
-                                $q2->where('hora_inicio', '<=', $horaActualStr)
-                                   ->where('hora_termino', '>', $horaActualStr);
-                            })
-                            ->orWhere(function($q2) use ($horaActualStr, $horaLimite) {
-                                $q2->where('hora_inicio', '>', $horaActualStr)
-                                   ->where('hora_inicio', '<=', $horaLimite);
+            $planificacionesActivasYProximas = SemesterHelper::estaProgramacionAcademicaVigente($fechaActual, $periodo)
+                ? Planificacion_Asignatura::with(['modulo', 'espacio', 'asignatura', 'horario.profesor'])
+                    ->whereHas('horario', function ($query) use ($periodo) {
+                        $query->where('periodo', $periodo);
+                    })
+                    ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr, $horaLimite) {
+                        $query->where('dia', $diaActual)
+                            ->where(function($q) use ($horaActualStr, $horaLimite) {
+                                $q->where(function($q2) use ($horaActualStr) {
+                                    $q2->where('hora_inicio', '<=', $horaActualStr)
+                                       ->where('hora_termino', '>', $horaActualStr);
+                                })
+                                ->orWhere(function($q2) use ($horaActualStr, $horaLimite) {
+                                    $q2->where('hora_inicio', '>', $horaActualStr)
+                                       ->where('hora_inicio', '<=', $horaLimite);
+                                });
                             });
-                        });
-                })
-                ->get();
+                    })
+                    ->get()
+                : collect();
 
             $colaboradoresActivosYProximos = PlanificacionProfesorColaborador::with(['modulo', 'espacio', 'profesorColaborador.profesor', 'profesorColaborador.asignatura'])
                 ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr, $horaLimite) {
@@ -2570,28 +2577,7 @@ class PlanoDigitalController extends Controller
 
                     $periodoActual = SemesterHelper::getCurrentPeriod();
                     $idEspacioLimpio = str_replace(['-', ' '], '', $idEspacio);
-                    $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
-                        ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $idEspacioLimpio) {
-                            $eq->where('id_espacio', $idEspacio)
-                               ->orWhereIn('id_espacio', $espaciosEquiv)
-                               ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$idEspacioLimpio]);
-                        })
-                        ->whereHas('horario', function ($query) use ($periodoActual) {
-                            $query->where('periodo', $periodoActual);
-                        })
-                        ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
-                            $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
-                        })
-                        ->whereHas('modulo', function ($query) use ($diasCheck, $horaActualStr) {
-                            $query->whereIn('dia', $diasCheck)
-                                  ->where('hora_inicio', '<=', $horaActualStr)
-                                  ->where('hora_termino', '>', $horaActualStr);
-                        })
-                        ->first();
-
-                    if (!$claseProgramadaOtro) {
-                        // Si no hay clase en curso, buscar si hay una clase que empiece en los próximos 15 minutos
-                        $horaLimiteAnticipada = $horaActual->copy()->addMinutes(15)->format('H:i:s');
+                    if (SemesterHelper::estaProgramacionAcademicaVigente($horaActual, $periodoActual)) {
                         $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
                             ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $idEspacioLimpio) {
                                 $eq->where('id_espacio', $idEspacio)
@@ -2604,12 +2590,35 @@ class PlanoDigitalController extends Controller
                             ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
                                 $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
                             })
-                            ->whereHas('modulo', function ($query) use ($diasCheck, $horaActualStr, $horaLimiteAnticipada) {
+                            ->whereHas('modulo', function ($query) use ($diasCheck, $horaActualStr) {
                                 $query->whereIn('dia', $diasCheck)
-                                      ->where('hora_inicio', '>', $horaActualStr)
-                                      ->where('hora_inicio', '<=', $horaLimiteAnticipada);
+                                      ->where('hora_inicio', '<=', $horaActualStr)
+                                      ->where('hora_termino', '>', $horaActualStr);
                             })
                             ->first();
+
+                        if (!$claseProgramadaOtro) {
+                            // Si no hay clase en curso, buscar si hay una clase que empiece en los próximos 15 minutos
+                            $horaLimiteAnticipada = $horaActual->copy()->addMinutes(15)->format('H:i:s');
+                            $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
+                                ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $idEspacioLimpio) {
+                                    $eq->where('id_espacio', $idEspacio)
+                                       ->orWhereIn('id_espacio', $espaciosEquiv)
+                                       ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$idEspacioLimpio]);
+                                })
+                                ->whereHas('horario', function ($query) use ($periodoActual) {
+                                    $query->where('periodo', $periodoActual);
+                                })
+                                ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
+                                    $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
+                                })
+                                ->whereHas('modulo', function ($query) use ($diasCheck, $horaActualStr, $horaLimiteAnticipada) {
+                                    $query->whereIn('dia', $diasCheck)
+                                          ->where('hora_inicio', '>', $horaActualStr)
+                                          ->where('hora_inicio', '<=', $horaLimiteAnticipada);
+                                })
+                                ->first();
+                        }
                     }
                 }
 
@@ -2717,20 +2726,22 @@ class PlanoDigitalController extends Controller
 
                 // 2. Buscar si el usuario que escanea tiene planificación en este bloque (margen de 15 min)
                 $periodoScanner = SemesterHelper::getCurrentPeriod();
-                $planificacionScanner = Planificacion_Asignatura::whereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [str_replace(['-', ' '], '', $idEspacio)])
-                    ->whereHas('horario', function ($q) use ($periodoScanner) {
-                        $q->where('periodo', $periodoScanner);
-                    })
-                    ->whereHas('asignatura', function ($q) use ($runUsuario) {
-                        $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
-                    })
-                    ->whereHas('modulo', function ($q) use ($diaActual, $horaActualStr, $horaActual) {
-                        $q
-                            ->where('dia', $diaActual)
-                            ->where('hora_inicio', '<=', $horaActual->copy()->addMinutes(15)->toTimeString())
-                            ->where('hora_termino', '>=', $horaActualStr);
-                    })
-                    ->first();
+                $planificacionScanner = SemesterHelper::estaProgramacionAcademicaVigente($horaActual, $periodoScanner)
+                    ? Planificacion_Asignatura::whereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [str_replace(['-', ' '], '', $idEspacio)])
+                        ->whereHas('horario', function ($q) use ($periodoScanner) {
+                            $q->where('periodo', $periodoScanner);
+                        })
+                        ->whereHas('asignatura', function ($q) use ($runUsuario) {
+                            $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
+                        })
+                        ->whereHas('modulo', function ($q) use ($diaActual, $horaActualStr, $horaActual) {
+                            $q
+                                ->where('dia', $diaActual)
+                                ->where('hora_inicio', '<=', $horaActual->copy()->addMinutes(15)->toTimeString())
+                                ->where('hora_termino', '>=', $horaActualStr);
+                        })
+                        ->first()
+                    : null;
 
                 if (!$planificacionScanner) {
                     // Buscar también en PlanificacionProfesorColaborador
@@ -3084,32 +3095,34 @@ class PlanoDigitalController extends Controller
             $runLimpio = strtoupper(preg_replace('/[^0-9Kk]/', '', $run));
             $runSinDv = strlen($runLimpio) > 1 ? substr($runLimpio, 0, -1) : $runLimpio;
 
-            // Buscar planificaciones del profesor para el día actual
-            $planificaciones = Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
-                ->where(function ($qPrincipal) use ($run, $runLimpio, $runSinDv) {
-                    $qPrincipal->whereHas('asignatura', function ($query) use ($run, $runLimpio, $runSinDv) {
-                        $query->where('run_profesor', $run)
-                              ->orWhere('run_profesor', $runLimpio)
-                              ->orWhere('run_profesor', $runSinDv)
-                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
-                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
-                    })->orWhereHas('horario', function ($query) use ($run, $runLimpio, $runSinDv) {
-                        $query->where('run_profesor', $run)
-                              ->orWhere('run_profesor', $runLimpio)
-                              ->orWhere('run_profesor', $runSinDv)
-                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
-                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
-                    });
-                })
-                ->whereHas('modulo', function ($query) use ($diasPosibles) {
-                    $query->whereIn('dia', $diasPosibles);
-                })
-                ->where(function ($query) use ($periodo) {
-                    $query->whereHas('horario', function ($hq) use ($periodo) {
-                        $hq->where('periodo', $periodo);
-                    })->orDoesntHave('horario');
-                })
-                ->get();
+            // Buscar planificaciones del profesor para el día actual solo si la programación académica está vigente
+            $planificaciones = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+                ? Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
+                    ->where(function ($qPrincipal) use ($run, $runLimpio, $runSinDv) {
+                        $qPrincipal->whereHas('asignatura', function ($query) use ($run, $runLimpio, $runSinDv) {
+                            $query->where('run_profesor', $run)
+                                  ->orWhere('run_profesor', $runLimpio)
+                                  ->orWhere('run_profesor', $runSinDv)
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        })->orWhereHas('horario', function ($query) use ($run, $runLimpio, $runSinDv) {
+                            $query->where('run_profesor', $run)
+                                  ->orWhere('run_profesor', $runLimpio)
+                                  ->orWhere('run_profesor', $runSinDv)
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        });
+                    })
+                    ->whereHas('modulo', function ($query) use ($diasPosibles) {
+                        $query->whereIn('dia', $diasPosibles);
+                    })
+                    ->where(function ($query) use ($periodo) {
+                        $query->whereHas('horario', function ($hq) use ($periodo) {
+                            $hq->where('periodo', $periodo);
+                        })->orDoesntHave('horario');
+                    })
+                    ->get()
+                : collect();
 
             // Incluir también clases reagendadas / en recuperación para el día de hoy
             $hoyStr = Carbon::today()->toDateString();

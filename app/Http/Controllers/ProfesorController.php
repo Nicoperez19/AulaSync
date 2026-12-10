@@ -464,7 +464,8 @@ class ProfesorController extends Controller
                 return $res;
             };
 
-            $candidatosRegulares = \App\Models\Planificacion_Asignatura::with(['modulo', 'asignatura'])
+            $candidatosRegulares = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($fechaActual, \App\Helpers\SemesterHelper::getCurrentPeriod())
+                ? \App\Models\Planificacion_Asignatura::with(['modulo', 'asignatura'])
                 ->where(function ($eq) use ($espacio, $espaciosEquiv, $espacioLimpio) {
                     $eq->where('id_espacio', $espacio->id_espacio)
                        ->orWhereIn('id_espacio', $espaciosEquiv)
@@ -505,7 +506,8 @@ class ProfesorController extends Controller
                           });
                       });
                 })
-                ->get();
+                ->get()
+                : collect();
 
             $programacion = null;
             $candidatoRegFinalizado = null;

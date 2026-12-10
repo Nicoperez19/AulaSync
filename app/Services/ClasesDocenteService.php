@@ -48,6 +48,7 @@ class ClasesDocenteService
             ->get();
 
         $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
+        $programacionVigente = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($hoy, $periodoActual);
 
         $filtroPlanificacionesPeriodo = function ($q) use ($periodoActual) {
             $q->whereHas('horario', function ($hq) use ($periodoActual) {
@@ -72,18 +73,22 @@ class ClasesDocenteService
             });
         };
 
-        // 2. Asignaturas como titular (solo del semestre activo)
-        $asignaturasTitular = Asignatura::where('run_profesor', $runDocente)
-            ->where($filtroAsignaturaPeriodo)
-            ->with($relacionesAsig)
-            ->get();
+        // 2. Asignaturas como titular (solo si la programación académica del semestre está vigente)
+        $asignaturasTitular = $programacionVigente
+            ? Asignatura::where('run_profesor', $runDocente)
+                ->where($filtroAsignaturaPeriodo)
+                ->with($relacionesAsig)
+                ->get()
+            : collect();
 
-        // 3. Asignaturas como reemplazo (solo del semestre activo)
-        $asignaturasReemplazo = Asignatura::where('run_profesor_reemplazo', $runDocente)
-            ->where('run_profesor', '!=', $runDocente)
-            ->where($filtroAsignaturaPeriodo)
-            ->with($relacionesAsig)
-            ->get();
+        // 3. Asignaturas como reemplazo (solo si la programación académica del semestre está vigente)
+        $asignaturasReemplazo = $programacionVigente
+            ? Asignatura::where('run_profesor_reemplazo', $runDocente)
+                ->where('run_profesor', '!=', $runDocente)
+                ->where($filtroAsignaturaPeriodo)
+                ->with($relacionesAsig)
+                ->get()
+            : collect();
 
         $relacionesColab = ['asignatura.carrera', 'planificaciones.modulo', 'planificaciones.espacio'];
         if ($tieneTablas) {

@@ -645,6 +645,9 @@ class EspacioController extends Controller
     private function obtenerInfoProximaClase($moduloCodigo, $espacioId)
     {
         $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
+        if (!\App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)) {
+            return null;
+        }
         $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($espacioId);
         $planificacion = Planificacion_Asignatura::with(['asignatura', 'horario.profesor', 'modulo'])
             ->whereIn('id_espacio', $espaciosEquiv)
@@ -945,22 +948,24 @@ class EspacioController extends Controller
             $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
 
             // Obtener las asignaturas del profesor para el día especificado en el semestre activo
-            $asignaturas = Planificacion_Asignatura::with(['asignatura', 'modulo'])
-                ->whereHas('horario', function ($query) use ($runProfesor, $periodoActual) {
-                    $query->where('run_profesor', $runProfesor)
-                        ->where('periodo', $periodoActual);
-                })
-                ->where('id_modulo', 'like', $codigoDia . '.%')
-                ->get()
-                ->map(function ($planificacion) {
-                    return [
-                        'nombre_asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin asignatura',
-                        'codigo_asignatura' => $planificacion->asignatura->codigo_asignatura ?? 'No especificado',
-                        'modulo' => $planificacion->modulo->id_modulo ?? 'No especificado',
-                        'hora_inicio' => $planificacion->modulo->hora_inicio ?? '',
-                        'hora_termino' => $planificacion->modulo->hora_termino ?? ''
-                    ];
-                });
+            $asignaturas = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)
+                ? Planificacion_Asignatura::with(['asignatura', 'modulo'])
+                    ->whereHas('horario', function ($query) use ($runProfesor, $periodoActual) {
+                        $query->where('run_profesor', $runProfesor)
+                            ->where('periodo', $periodoActual);
+                    })
+                    ->where('id_modulo', 'like', $codigoDia . '.%')
+                    ->get()
+                    ->map(function ($planificacion) {
+                        return [
+                            'nombre_asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin asignatura',
+                            'codigo_asignatura' => $planificacion->asignatura->codigo_asignatura ?? 'No especificado',
+                            'modulo' => $planificacion->modulo->id_modulo ?? 'No especificado',
+                            'hora_inicio' => $planificacion->modulo->hora_inicio ?? '',
+                            'hora_termino' => $planificacion->modulo->hora_termino ?? ''
+                        ];
+                    })
+                : collect();
 
             return response()->json([
                 'success' => true,
@@ -1035,14 +1040,18 @@ class EspacioController extends Controller
                 ->orderBy('hora', 'asc')
                 ->get();
 
+            $programacionVigente = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($fechaActual, $periodoActual);
+
             // 2. Planificación actual del día (una query)
-            $planActual = Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario.profesor'])
-                ->where('id_espacio', $idEspacio)
-                ->whereHas('horario', fn($q) => $q->where('periodo', $periodoActual))
-                ->whereHas('modulo', fn($q) => $q->where('dia', $codigoDia)
-                    ->where('hora_inicio', '<=', $horaActual)
-                    ->where('hora_termino', '>', $horaActual))
-                ->first();
+            $planActual = $programacionVigente
+                ? Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario.profesor'])
+                    ->where('id_espacio', $idEspacio)
+                    ->whereHas('horario', fn($q) => $q->where('periodo', $periodoActual))
+                    ->whereHas('modulo', fn($q) => $q->where('dia', $codigoDia)
+                        ->where('hora_inicio', '<=', $horaActual)
+                        ->where('hora_termino', '>', $horaActual))
+                    ->first()
+                : null;
 
             // 2.b. Planificación de colaborador actual
             $planColaboradorActual = PlanificacionProfesorColaborador::with(['profesorColaborador.profesor', 'profesorColaborador.asignatura', 'modulo'])
@@ -1056,14 +1065,16 @@ class EspacioController extends Controller
                 ->first();
 
             // 3. Próxima planificación (una query)
-            $planProxima = Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario.profesor'])
-                ->where('id_espacio', $idEspacio)
-                ->whereHas('horario', fn($q) => $q->where('periodo', $periodoActual))
-                ->whereHas('modulo', fn($q) => $q->where('dia', $codigoDia)->where('hora_inicio', '>', $horaActual))
-                ->join('modulos', 'planificacion_asignaturas.id_modulo', '=', 'modulos.id_modulo')
-                ->orderBy('modulos.hora_inicio', 'asc')
-                ->select('planificacion_asignaturas.*')
-                ->first();
+            $planProxima = $programacionVigente
+                ? Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario.profesor'])
+                    ->where('id_espacio', $idEspacio)
+                    ->whereHas('horario', fn($q) => $q->where('periodo', $periodoActual))
+                    ->whereHas('modulo', fn($q) => $q->where('dia', $codigoDia)->where('hora_inicio', '>', $horaActual))
+                    ->join('modulos', 'planificacion_asignaturas.id_modulo', '=', 'modulos.id_modulo')
+                    ->orderBy('modulos.hora_inicio', 'asc')
+                    ->select('planificacion_asignaturas.*')
+                    ->first()
+                : null;
 
             // 3.b. Próxima planificación de colaborador
             $planColaboradorProxima = PlanificacionProfesorColaborador::with(['profesorColaborador.profesor', 'profesorColaborador.asignatura', 'modulo'])
@@ -1501,13 +1512,15 @@ class EspacioController extends Controller
                 $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
 
                 // Cargar planificaciones del profesor para el día (usando la relación con horario del semestre activo)
-                $planificaciones = Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario'])
-                    ->whereHas('horario', function ($query) use ($runProfesor, $periodoActual) {
-                        $query->where('run_profesor', $runProfesor)
-                            ->where('periodo', $periodoActual);
-                    })
-                    ->where('id_modulo', 'like', $codigoDia . '.%')
-                    ->get();
+                $planificaciones = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)
+                    ? Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario'])
+                        ->whereHas('horario', function ($query) use ($runProfesor, $periodoActual) {
+                            $query->where('run_profesor', $runProfesor)
+                                ->where('periodo', $periodoActual);
+                        })
+                        ->where('id_modulo', 'like', $codigoDia . '.%')
+                        ->get()
+                    : collect();
 
                 // Filtrar en memoria por los módulos cuyo horario contiene la hora actual
                 $planificacion = $planificaciones->first(function ($p) use ($horaActual) {
@@ -1559,17 +1572,19 @@ class EspacioController extends Controller
             $periodoActual = \App\Helpers\SemesterHelper::getCurrentPeriod();
 
             // [OPTIMIZACIÓN] Buscar directamente la planificación que coincide con la hora actual en SQL
-            $planificacion = Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario.profesor'])
-                ->where('id_espacio', $idEspacio)
-                ->whereHas('horario', function ($query) use ($periodoActual) {
-                    $query->where('periodo', $periodoActual);
-                })
-                ->whereHas('modulo', function ($query) use ($codigoDia, $horaActual) {
-                    $query->where('dia', $codigoDia)
-                        ->where('hora_inicio', '<=', $horaActual)
-                        ->where('hora_termino', '>', $horaActual);
-                })
-                ->first();
+            $planificacion = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)
+                ? Planificacion_Asignatura::with(['asignatura:id_asignatura,nombre_asignatura', 'modulo', 'horario.profesor'])
+                    ->where('id_espacio', $idEspacio)
+                    ->whereHas('horario', function ($query) use ($periodoActual) {
+                        $query->where('periodo', $periodoActual);
+                    })
+                    ->whereHas('modulo', function ($query) use ($codigoDia, $horaActual) {
+                        $query->where('dia', $codigoDia)
+                            ->where('hora_inicio', '<=', $horaActual)
+                            ->where('hora_termino', '>', $horaActual);
+                    })
+                    ->first()
+                : null;
 
             if ($planificacion) {
                 return [
@@ -1725,6 +1740,10 @@ class EspacioController extends Controller
         ];
         $codigoDia = $codigosDias[$diaActual] ?? 'LU';
 
+        if (!\App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)) {
+            return null;
+        }
+
         // [OPTIMIZACIÓN] Filtrar directamente en SQL para mayor rapidez
         $proxima = Planificacion_Asignatura::with(['modulo', 'asignatura', 'horario.profesor'])
             ->where('id_espacio', $idEspacio)
@@ -1796,6 +1815,10 @@ class EspacioController extends Controller
             'sunday' => 'DO'
         ];
         $codigoDia = $codigosDias[$diaActual] ?? 'LU';
+
+        if (!\App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)) {
+            return null;
+        }
 
         $anterior = Planificacion_Asignatura::with(['modulo', 'asignatura', 'horario.profesor'])
             ->where('id_espacio', $idEspacio)

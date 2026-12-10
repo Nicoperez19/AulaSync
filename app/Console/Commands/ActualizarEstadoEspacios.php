@@ -64,16 +64,18 @@ class ActualizarEstadoEspacios extends Command
             $espacios = Espacio::on('tenant')->get();
             $this->line("  Total de espacios a verificar: " . $espacios->count());
 
-            // Obtener planificaciones activas para el período actual
-            $planificacionesActivas = Planificacion_Asignatura::on('tenant')
-                ->with(['modulo', 'espacio', 'asignatura.profesor'])
-                ->whereHas('horario', function ($query) use ($periodo) {
-                    $query->where('periodo', $periodo);
-                })
-                ->whereHas('modulo', function ($query) use ($diasPosibles) {
-                    $query->whereIn('dia', $diasPosibles);
-                })
-                ->get();
+            // Obtener planificaciones activas para el período actual solo si la programación académica está vigente
+            $planificacionesActivas = SemesterHelper::estaProgramacionAcademicaVigente($ahora, $periodo)
+                ? Planificacion_Asignatura::on('tenant')
+                    ->with(['modulo', 'espacio', 'asignatura.profesor'])
+                    ->whereHas('horario', function ($query) use ($periodo) {
+                        $query->where('periodo', $periodo);
+                    })
+                    ->whereHas('modulo', function ($query) use ($diasPosibles) {
+                        $query->whereIn('dia', $diasPosibles);
+                    })
+                    ->get()
+                : collect();
 
             $this->line("  Planificaciones activas encontradas: " . $planificacionesActivas->count());
 
