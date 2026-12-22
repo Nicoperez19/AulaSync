@@ -29,5 +29,8 @@
         "laravel-vite-plugin": "^1.0.0",
         "sweetalert2": "^11.6.13",
         "vite": "^6.3.5"
+    },
+    "overrides": {
+        "postcss-selector-parser": "^6.1.5"
     }
 }
