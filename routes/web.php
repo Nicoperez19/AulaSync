@@ -412,6 +412,11 @@ Route::group(['middleware' => ['permission:mantenedor de reservas']], function (
     Route::post('/reservas/{id}/admin-salida', [ApiReservaController::class, 'registrarSalidaAdmin'])->name('reservas.admin.salida');
 });
 
+// Solicitudes y Reservas (Reporte de Ocupación de Reservas de Docentes y Externos)
+Route::group(['middleware' => ['auth', 'role_or_permission:Administrador|Supervisor|Director|Estudiante en Práctica|reportes|mantenedor de reservas']], function () {
+    Route::get('/solicitudes-reservas', [ReservasController::class, 'solicitudesReservas'])->name('solicitudes-reservas.index');
+});
+
 Route::group(['middleware' => ['permission:mantenedor de asignaturas']], function () {
     Route::get('/asignaturas', [AsignaturaController::class, 'index'])->name('asignaturas.index');
     Route::post('/asignaturas', [AsignaturaController::class, 'store'])->name('asignaturas.store');
@@ -487,6 +492,10 @@ Route::prefix('reportes')->middleware(['auth', 'permission:reportes'])->group(fu
     // Auditoría de Reagendamientos
     Route::get('auditoria-reagendamientos', [AuditoriaClaseController::class, 'reagendamientos'])->name('reportes.auditoria-reagendamientos.index');
     Route::get('auditoria-reagendamientos/export/{format}', [AuditoriaClaseController::class, 'exportReagendamientos'])->name('reportes.auditoria-reagendamientos.export');
+
+    // Reporte de Cumplimiento de Clases por Escuela / Área Académica
+    Route::get('cumplimiento-escuelas', [ReportController::class, 'cumplimientoEscuelas'])->name('reportes.cumplimiento-escuelas');
+    Route::get('cumplimiento-escuelas/export/{format}', [ReportController::class, 'exportCumplimientoEscuelas'])->name('reportes.cumplimiento-escuelas.export');
 });
 
 require __DIR__ . '/auth.php';
