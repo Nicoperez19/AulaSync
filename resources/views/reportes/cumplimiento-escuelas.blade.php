@@ -48,9 +48,7 @@
                     <label for="periodo" class="block text-xs font-bold text-gray-700 uppercase mb-1">Semestre</label>
                     <select name="periodo" id="periodo" class="w-full text-xs sm:text-sm rounded-xl border border-gray-300 bg-white py-2 px-3 focus:border-[#D12420] focus:ring-2 focus:ring-[#D12420]/20">
                         @foreach($periodosDisponibles as $p)
-                            @php($codigoPeriodo = is_object($p) ? $p->codigo : $p)
-                            @php($labelPeriodo = is_object($p) ? ($p->display_label ?? $p->codigo) : $p)
-                            <option value="{{ $codigoPeriodo }}" {{ $periodo === $codigoPeriodo ? 'selected' : '' }}>{{ $labelPeriodo }}</option>
+                            <option value="{{ $p->codigo }}" {{ $periodo === $p->codigo ? 'selected' : '' }}>{{ $p->display_label }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -193,15 +191,10 @@
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
                         @forelse($escuelasData as $escuela)
-                            @php
-                                $pct = $escuela['pct'] ?? 0;
-                                $badgeColor = $pct >= 90 ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
-                                $barColor = $pct >= 90 ? 'bg-emerald-500' : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
-                            @endphp
                             <tr class="hover:bg-gray-50/80 transition-colors">
                                 <td class="px-5 py-4 font-bold text-gray-900">
                                     <div class="flex items-center gap-2">
-                                        <div class="w-2.5 h-2.5 rounded-full {{ $barColor }}"></div>
+                                        <div class="w-2.5 h-2.5 rounded-full {{ $escuela['bar_color'] }}"></div>
                                         <span>{{ $escuela['nombre'] }}</span>
                                     </div>
                                 </td>
@@ -213,11 +206,11 @@
                                 <td class="px-4 py-4 text-center font-extrabold text-rose-700 bg-rose-50/20">{{ $escuela['no_registradas'] }}</td>
                                 <td class="px-4 py-4 text-center">
                                     <div class="inline-flex flex-col items-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-xs font-black border {{ $badgeColor }}">
-                                            {{ $pct }}%
+                                        <span class="px-2.5 py-0.5 rounded-full text-xs font-black border {{ $escuela['badge_color'] }}">
+                                            {{ $escuela['pct'] ?? 0 }}%
                                         </span>
                                         <div class="w-16 bg-gray-200 rounded-full h-1 mt-1 overflow-hidden">
-                                            <div class="{{ $barColor }} h-1 rounded-full" style="width: {{ min(100, $pct) }}%"></div>
+                                            <div class="{{ $escuela['bar_color'] }} h-1 rounded-full" style="width: {{ min(100, $escuela['pct'] ?? 0) }}%"></div>
                                         </div>
                                     </div>
                                 </td>
@@ -291,18 +284,8 @@
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
                             @foreach($clasesFiltradasDetalle as $c)
-                                @php
-                                    $est = $c['estado_bloque'] ?? $c['estado'] ?? 'Realizada';
-                                    $estColor = match($est) {
-                                        'No Registrada' => 'bg-rose-100 text-rose-800',
-                                        'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
-                                        'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
-                                        default => 'bg-indigo-100 text-indigo-800',
-                                    };
-                                    $fechaFmt = ($c['fecha'] instanceof \Carbon\Carbon) ? $c['fecha']->format('d/m/Y') : \Carbon\Carbon::parse($c['fecha'])->format('d/m/Y');
-                                @endphp
                                 <tr class="hover:bg-gray-50/80">
-                                    <td class="px-3 py-2.5 whitespace-nowrap font-medium text-gray-900">{{ $fechaFmt }}</td>
+                                    <td class="px-3 py-2.5 whitespace-nowrap font-medium text-gray-900">{{ $c['fecha_fmt'] }}</td>
                                     <td class="px-3 py-2.5 text-gray-700 font-semibold max-w-[200px] truncate" title="{{ $c['escuela'] ?? '' }}">{{ $c['escuela'] ?? 'Sin Escuela' }}</td>
                                     <td class="px-3 py-2.5 text-gray-800">
                                         <div class="font-bold">{{ $c['asignatura'] ?? 'N/A' }}</div>
@@ -312,8 +295,8 @@
                                     <td class="px-3 py-2.5 text-center font-bold text-gray-800">{{ $c['espacio'] ?? '' }}</td>
                                     <td class="px-3 py-2.5 text-center text-gray-600">{{ $c['modulo'] ?? '' }}</td>
                                     <td class="px-3 py-2.5 text-center whitespace-nowrap">
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $estColor }}">
-                                            {{ $est }}
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $c['estado_color'] }}">
+                                            {{ $c['estado_label'] }}
                                         </span>
                                     </td>
                                 </tr>
@@ -328,7 +311,6 @@
 
     <!-- Script de Chart.js para el reporte -->
     @push('scripts')
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const canvas = document.getElementById('chart-reporte-escuelas');
