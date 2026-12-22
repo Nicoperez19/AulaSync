@@ -61,6 +61,7 @@ export default defineConfig({
                 'resources/js/app.js',
                 'resources/js/dashboard.js',
                 'resources/js/tablero.js',
+                'resources/js/centro-atencion.js',
             ],
             refresh: true,
         }),
