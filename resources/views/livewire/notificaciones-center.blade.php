@@ -1,44 +1,4 @@
-@php
-    // Clases Tailwind por color lógico (deben escribirse completas para que Tailwind las compile)
-    $estilos = [
-        'red' => [
-            'icono' => 'bg-gradient-to-br from-red-500 to-red-700 shadow-red-200',
-            'barra' => 'bg-red-500',
-            'chip' => 'bg-red-50 text-red-700 ring-red-200 dark:bg-red-900/30 dark:text-red-300 dark:ring-red-800',
-        ],
-        'emerald' => [
-            'icono' => 'bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-emerald-200',
-            'barra' => 'bg-emerald-500',
-            'chip' => 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:ring-emerald-800',
-        ],
-        'amber' => [
-            'icono' => 'bg-gradient-to-br from-amber-400 to-amber-600 shadow-amber-200',
-            'barra' => 'bg-amber-500',
-            'chip' => 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:ring-amber-800',
-        ],
-        'orange' => [
-            'icono' => 'bg-gradient-to-br from-orange-400 to-orange-600 shadow-orange-200',
-            'barra' => 'bg-orange-500',
-            'chip' => 'bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-900/30 dark:text-orange-300 dark:ring-orange-800',
-        ],
-        'blue' => [
-            'icono' => 'bg-gradient-to-br from-blue-400 to-blue-600 shadow-blue-200',
-            'barra' => 'bg-blue-500',
-            'chip' => 'bg-blue-50 text-blue-700 ring-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:ring-blue-800',
-        ],
-        'slate' => [
-            'icono' => 'bg-gradient-to-br from-slate-400 to-slate-600 shadow-slate-200',
-            'barra' => 'bg-slate-400',
-            'chip' => 'bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-700/40 dark:text-slate-300 dark:ring-slate-600',
-        ],
-    ];
-
-    $inputBase = 'h-10 px-3 text-sm text-gray-700 bg-white border border-gray-300 rounded-lg shadow-sm
-                  focus:ring-2 focus:ring-[#D2091E]/40 focus:border-[#D2091E] dark:bg-dark-eval-2 dark:text-gray-100 dark:border-gray-600';
-@endphp
-
 <div class="w-full pb-10 space-y-5">
-
     {{-- ═════════════ FILTROS Y ACCIONES ═════════════ --}}
     <div class="p-4 sm:p-5 space-y-4 bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-dark-eval-1 dark:border-gray-700">
 
@@ -86,7 +46,7 @@
                 <i class="absolute text-gray-400 -translate-y-1/2 fa-solid fa-magnifying-glass left-3.5 top-1/2 text-sm"></i>
                 <input type="search" wire:model.live.debounce.350ms="search"
                     placeholder="Buscar en título, mensaje, sala o profesor..."
-                    class="{{ $inputBase }} w-full pl-10 rounded-xl" aria-label="Buscar notificaciones">
+                    class="notif-input w-full pl-10" aria-label="Buscar notificaciones">
                 <span wire:loading wire:target="search" class="absolute -translate-y-1/2 right-3 top-1/2">
                     <i class="text-gray-400 fa-solid fa-circle-notch fa-spin"></i>
                 </span>
@@ -94,7 +54,7 @@
 
             <div class="relative min-w-[200px]">
                 <i class="absolute text-gray-400 -translate-y-1/2 pointer-events-none fa-solid fa-filter left-3.5 top-1/2 text-xs"></i>
-                <select wire:model.live="tipo" class="{{ $inputBase }} w-full pl-9 pr-8 rounded-xl" aria-label="Filtrar por tipo">
+                <select wire:model.live="tipo" class="notif-input w-full pl-9 pr-8" aria-label="Filtrar por tipo">
                     <option value="">Todos los tipos</option>
                     @foreach ($tiposDisponibles as $clave => $etiqueta)
                         <option value="{{ $clave }}">{{ $etiqueta }}</option>
@@ -106,11 +66,11 @@
                 <span class="text-sm font-semibold text-slate-700 dark:text-gray-300">Fecha:</span>
                 <label class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-gray-400">
                     <span>Desde</span>
-                    <input type="date" wire:model.live="desde" max="{{ now()->toDateString() }}" class="{{ $inputBase }} rounded-xl">
+                    <input type="date" wire:model.live="desde" max="{{ now()->toDateString() }}" class="notif-input">
                 </label>
                 <label class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-gray-400">
                     <span>Hasta</span>
-                    <input type="date" wire:model.live="hasta" max="{{ now()->toDateString() }}" class="{{ $inputBase }} rounded-xl">
+                    <input type="date" wire:model.live="hasta" max="{{ now()->toDateString() }}" class="notif-input">
                 </label>
 
                 <div class="flex items-center gap-1.5 ml-1">
@@ -133,12 +93,6 @@
                 @endif
             </p>
 
-            @if ($hayFiltros)
-                <button type="button" wire:click="limpiarFiltros"
-                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-[#D12420] dark:text-gray-400">
-                    <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar filtros
-                </button>
-            @endif
         </div>
     </div>
 
@@ -155,10 +109,7 @@
 
                 <div class="space-y-3">
                     @foreach ($items as $n)
-                        @php
-                            $m = \App\Models\Notificacion::metaTipo($n->tipo);
-                            $e = $estilos[$m['color']] ?? $estilos['slate'];
-                        @endphp
+                        @php($m = \App\Models\Notificacion::metaTipo($n->tipo))
 
                         <article wire:key="n-{{ $n->id }}"
                             class="group relative flex gap-4 p-4 pl-5 overflow-hidden transition border shadow-sm rounded-xl hover:shadow-lg hover:-translate-y-0.5
@@ -166,9 +117,9 @@
                                     ? 'bg-white border-gray-200 dark:bg-dark-eval-1 dark:border-gray-700'
                                     : 'bg-gradient-to-r from-red-50/80 to-white border-red-200 dark:from-red-900/20 dark:to-dark-eval-1 dark:border-red-900/50' }}">
 
-                            <span class="absolute inset-y-0 left-0 w-1.5 {{ $n->leida ? 'opacity-30' : '' }} {{ $e['barra'] }}"></span>
+                            <span class="absolute inset-y-0 left-0 w-1.5 {{ $n->leida ? 'opacity-30' : '' }} notif-barra--{{ $m['color'] }}"></span>
 
-                            <div class="flex items-center justify-center flex-shrink-0 w-12 h-12 text-xl text-white shadow-lg rounded-xl {{ $e['icono'] }}">
+                            <div class="flex items-center justify-center flex-shrink-0 w-12 h-12 text-xl text-white shadow-lg rounded-xl notif-icono--{{ $m['color'] }}">
                                 <i class="fa-solid {{ $m['icon'] }}"></i>
                             </div>
 
@@ -180,7 +131,7 @@
                                     @unless ($n->leida)
                                         <span class="px-2 py-0.5 text-[10px] font-black tracking-wide text-white uppercase rounded-full bg-[#D2091E]">Nueva</span>
                                     @endunless
-                                    <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full ring-1 {{ $e['chip'] }}">{{ $m['label'] }}</span>
+                                    <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full ring-1 notif-chip--{{ $m['color'] }}">{{ $m['label'] }}</span>
                                 </div>
 
                                 <p class="mt-1 text-sm text-gray-600 break-words dark:text-gray-300">{{ $n->mensajeFormateado() }}</p>
