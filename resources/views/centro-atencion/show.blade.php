@@ -178,7 +178,7 @@
             </div>
 
             {{-- ── Columna lateral: Acciones de soporte + Detalles del ticket ─────────────────────── --}}
-            <div class="space-y-5 lg:sticky lg:top-24 lg:self-start">
+            <div class="space-y-5">
 
                 {{-- Card 1: Acciones de soporte --}}
                 @if($isTecnico || (!$ticket->isClosed() && $ticket->user_id === Auth::id()))
