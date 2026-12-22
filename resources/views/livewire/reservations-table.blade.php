@@ -76,10 +76,6 @@
             <h3 class="text-sm font-bold text-gray-700 uppercase tracking-wider flex items-center gap-2">
                 <i class="fas fa-filter text-[#950101]"></i> FILTROS DEL REPORTE
             </h3>
-            <span class="text-xs text-gray-500">
-                Período evaluado: <strong>{{ $kpis['fecha_inicio_calculo'] ?? '-' }}</strong> al <strong>{{ $kpis['fecha_fin_calculo'] ?? '-' }}</strong>
-                ({{ $kpis['dias_habiles'] ?? 1 }} días hábiles · {{ number_format($kpis['horas_disponibles_salas_usadas'] ?? 0, 0) }} hrs disp. en salas usadas)
-            </span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
