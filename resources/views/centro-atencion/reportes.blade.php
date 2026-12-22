@@ -9,7 +9,7 @@
                     <p class="mt-0.5 text-sm text-gray-500">Informe detallado de solicitudes, estados, tiempos y sedes.</p>
                 </div>
             </div>
-            <a href="{{ route('soporte.dashboard', array_filter(['id_sede' => $selectedSedeId, 'fecha_inicio' => $fechaInicio->toDateString(), 'fecha_fin' => $fechaFin->toDateString(), 'estado' => $selectedStatus, 'prioridad' => $selectedPriority, 'id_escuela' => $selectedSchoolId, 'tipo_problema' => $selectedCategory])) }}" class="inline-flex items-center justify-center gap-2 rounded-lg bg-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-700 transition hover:bg-gray-200"><i class="fas fa-arrow-left" aria-hidden="true"></i> Volver al dashboard</a>
+            <x-back-button :href="route('soporte.dashboard', array_filter(['id_sede' => $selectedSedeId, 'fecha_inicio' => $fechaInicio->toDateString(), 'fecha_fin' => $fechaFin->toDateString(), 'estado' => $selectedStatus, 'prioridad' => $selectedPriority, 'id_escuela' => $selectedSchoolId, 'tipo_problema' => $selectedCategory]))" label="Volver" />
         </div>
     </x-slot>
 

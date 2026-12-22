@@ -10,9 +10,7 @@
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
-                <x-button variant="back" href="{{ route('soporte.contactar') }}" class="gap-2">
-                    Volver
-                </x-button>
+                <x-back-button :href="route('soporte.contactar')" />
             </div>
         </div>
     </x-slot>

@@ -5,30 +5,15 @@
                 <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-light-cloud-blue text-white shadow-sm">
                     <i class="fas fa-headset text-xl" aria-hidden="true"></i>
                 </span>
-                <div>
-                    <p class="text-xs font-semibold uppercase tracking-wider text-light-cloud-blue">Centro de atención</p>
-                    <h2 class="text-2xl font-bold text-gray-800">{{ $isTecnico ? 'Gestión de Soporte' : 'Mis solicitudes de soporte' }}</h2>
-                    <p class="mt-0.5 text-sm text-gray-500">
-                    @if($isTecnico)
-                        Gestión de tickets de soporte
-                    @else
-                        Consulta el estado de tus solicitudes de soporte
-                    @endif
-                    </p>
+               <div>
+                    <h2 class="text-2xl font-bold text-gray-800 leading-tight">Centro de Atención</h2>
+                    <p class="mt-0.5 text-sm text-gray-500">Listado completo de tickets de soporte</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
-                @if($isTecnico)
-                    <x-button variant="back" href="{{ route('soporte.dashboard') }}" class="gap-2">
-                        Volver
-                    </x-button>
-                @else
-                    <a href="{{ route('soporte.create') }}"
-                       class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700">
-                        <i class="fas fa-plus" aria-hidden="true"></i>
-                        Nuevo Ticket
-                    </a>
-                @endif
+                <x-button variant="back" href="{{ route('soporte.dashboard') }}" class="gap-2">
+                    Volver
+                </x-button>
             </div>
         </div>
     </x-slot>
@@ -37,16 +22,16 @@
 
         {{-- Alertas --}}
         @if(session('success'))
-            <div class="flex items-center gap-3 p-4 bg-green-50 border border-green-200 rounded-lg text-green-800">
-                <i class="fas fa-check-circle text-green-500"></i>
-                {{ session('success') }}
-            </div>
+        <div class="flex items-center gap-3 p-4 bg-green-50 border border-green-200 rounded-lg text-green-800">
+            <i class="fas fa-check-circle text-green-500"></i>
+            {{ session('success') }}
+        </div>
         @endif
         @if(session('error'))
-            <div class="flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">
-                <i class="fas fa-exclamation-circle text-red-500"></i>
-                {{ session('error') }}
-            </div>
+        <div class="flex items-center gap-3 p-4 bg-red-50 border border-red-200 rounded-lg text-red-800">
+            <i class="fas fa-exclamation-circle text-red-500"></i>
+            {{ session('error') }}
+        </div>
         @endif
 
         {{-- Filtros --}}
@@ -55,8 +40,8 @@
                 <div class="flex-1 min-w-[180px]">
                     <label class="block text-xs font-medium text-gray-600 mb-1">Buscar</label>
                     <input type="text" name="search" value="{{ request('search') }}" x-on:input.debounce.500ms="$el.form.requestSubmit()"
-                           placeholder="Título o descripción..."
-                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-light-cloud-blue focus:border-transparent">
+                        placeholder="Título o descripción..."
+                        class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-light-cloud-blue focus:border-transparent">
                 </div>
                 @if($isGlobalAdmin)
                 <div class="min-w-[180px]">
@@ -64,7 +49,7 @@
                     <select name="id_sede" x-on:change="$el.form.requestSubmit()" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-light-cloud-blue">
                         <option value="">Todas las sedes</option>
                         @foreach($sedes as $sede)
-                            <option value="{{ $sede->id_sede }}" {{ request('id_sede') === $sede->id_sede ? 'selected' : '' }}>{{ $sede->nombre_sede }}</option>
+                        <option value="{{ $sede->id_sede }}" {{ request('id_sede') === $sede->id_sede ? 'selected' : '' }}>{{ $sede->nombre_sede }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -89,10 +74,10 @@
                 </div>
                 <div class="flex gap-2">
                     @if(request()->hasAny(['search','status','priority','id_sede']))
-                        <a href="{{ route('soporte.index') }}"
-                           class="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition-colors">
-                            Limpiar
-                        </a>
+                    <a href="{{ route('soporte.index') }}"
+                        class="px-4 py-2 bg-gray-100 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-200 transition-colors">
+                        Limpiar
+                    </a>
                     @endif
                 </div>
             </form>
@@ -100,19 +85,19 @@
 
         {{-- Tabla de tickets y detalle en modal --}}
         <div x-data="{ activeTicket: null }" @keydown.escape.window="activeTicket = null">
-        <div class="bg-white rounded-xl shadow-sm overflow-hidden">
-            @if($tickets->isEmpty())
+            <div class="bg-white rounded-xl shadow-sm overflow-hidden">
+                @if($tickets->isEmpty())
                 <div class="py-16 text-center">
                     <i class="fas fa-ticket-alt text-4xl text-gray-300 mb-4 block"></i>
                     <p class="text-gray-500 font-medium">No hay tickets disponibles</p>
                     @if(!$isTecnico)
-                        <p class="text-sm text-gray-400 mt-1">
-                            ¿Necesitas ayuda?
-                            <a href="{{ route('soporte.create') }}" class="text-light-cloud-blue underline">Crea un nuevo ticket</a>
-                        </p>
+                    <p class="text-sm text-gray-400 mt-1">
+                        ¿Necesitas ayuda?
+                        <a href="{{ route('soporte.create') }}" class="text-light-cloud-blue underline">Crea un nuevo ticket</a>
+                    </p>
                     @endif
                 </div>
-            @else
+                @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm">
                         <thead class="bg-[#950101] text-white border-b border-[#7B0101]">
@@ -176,8 +161,8 @@
                                 <td class="px-4 py-3 text-center text-xs text-gray-400">{{ $ticket->created_at->diffForHumans() }}</td>
                                 <td class="px-4 py-3 text-center">
                                     <button type="button" @click="activeTicket = {{ $ticket->id }}"
-                                       class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 rounded-lg hover:bg-green-100 transition-colors"
-                                       aria-label="Ver estado y detalle del ticket {{ $ticket->id }}">
+                                        class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 rounded-lg hover:bg-green-100 transition-colors"
+                                        aria-label="Ver estado y detalle del ticket {{ $ticket->id }}">
                                         <i class="fas fa-eye"></i> Ver estado
                                     </button>
                                 </td>
@@ -187,20 +172,20 @@
                     </table>
                 </div>
                 @if($tickets->hasPages())
-                    <div class="px-4 py-3 border-t border-gray-100">
-                        {{ $tickets->links() }}
-                    </div>
+                <div class="px-4 py-3 border-t border-gray-100">
+                    {{ $tickets->links() }}
+                </div>
                 @endif
-            @endif
-        </div>
-        @foreach($tickets as $ticket)
+                @endif
+            </div>
+            @foreach($tickets as $ticket)
             @php
-                $statusSteps = ['open' => 1, 'in_progress' => 2, 'closed' => 3];
-                $currentStep = $statusSteps[$ticket->status] ?? 1;
+            $statusSteps = ['open' => 1, 'in_progress' => 2, 'closed' => 3];
+            $currentStep = $statusSteps[$ticket->status] ?? 1;
             @endphp
             <div x-cloak x-show="activeTicket === {{ $ticket->id }}" x-transition.opacity
-                 class="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true"
-                 aria-labelledby="ticket-title-{{ $ticket->id }}">
+                class="fixed inset-0 z-[200] flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true"
+                aria-labelledby="ticket-title-{{ $ticket->id }}">
                 <button type="button" class="absolute inset-0 bg-slate-950/60" @click="activeTicket = null" aria-label="Cerrar detalle"></button>
                 <section x-transition class="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
                     <header class="flex items-start justify-between gap-4 bg-light-cloud-blue px-5 py-5 text-white sm:px-7">
@@ -222,56 +207,57 @@
 
                         <div class="mt-6 grid grid-cols-3 items-start">
                             @foreach(['Recibido', 'En revisión', 'Cerrado'] as $stepIndex => $stepLabel)
-                                @php $stepNumber = $stepIndex + 1; @endphp
-                                <div class="relative text-center">
-                                    @if($stepNumber < 3)
-                                        <div class="absolute left-1/2 top-4 h-0.5 w-full {{ $currentStep > $stepNumber ? 'bg-light-cloud-blue' : 'bg-gray-200' }}"></div>
-                                    @endif
-                                    <span class="relative z-10 mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold {{ $currentStep >= $stepNumber ? 'bg-light-cloud-blue text-white' : 'bg-gray-100 text-gray-400' }}">
-                                        @if($currentStep > $stepNumber)<i class="fas fa-check"></i>@else{{ $stepNumber }}@endif
-                                    </span>
-                                    <span class="mt-2 block text-xs font-medium {{ $currentStep >= $stepNumber ? 'text-light-cloud-blue' : 'text-gray-400' }}">{{ $stepLabel }}</span>
-                                </div>
-                            @endforeach
-                        </div>
-
-                        <div class="mt-6 rounded-xl border border-gray-100 bg-gray-50 p-4">
-                            <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500">Detalle de la solicitud</h4>
-                            <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-gray-700">{{ $ticket->description }}</p>
-                            <p class="mt-3 text-xs text-gray-400">Creada el {{ $ticket->created_at->format('d/m/Y H:i') }}</p>
-                        </div>
-
-                        <div class="mt-6">
-                            <div class="mb-3 flex items-center justify-between">
-                                <h4 class="font-semibold text-gray-800">Historial de respuestas</h4>
-                                <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-500">{{ $ticket->replies->count() }}</span>
+                            @php $stepNumber = $stepIndex + 1; @endphp
+                            <div class="relative text-center">
+                                @if($stepNumber < 3)
+                                    <div class="absolute left-1/2 top-4 h-0.5 w-full {{ $currentStep > $stepNumber ? 'bg-light-cloud-blue' : 'bg-gray-200' }}">
                             </div>
-                            <div class="space-y-3">
-                                @forelse($ticket->replies as $reply)
+                            @endif
+                            <span class="relative z-10 mx-auto flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold {{ $currentStep >= $stepNumber ? 'bg-light-cloud-blue text-white' : 'bg-gray-100 text-gray-400' }}">
+                                @if($currentStep > $stepNumber)<i class="fas fa-check"></i>@else{{ $stepNumber }}@endif
+                            </span>
+                            <span class="mt-2 block text-xs font-medium {{ $currentStep >= $stepNumber ? 'text-light-cloud-blue' : 'text-gray-400' }}">{{ $stepLabel }}</span>
+                        </div>
+                        @endforeach
+                    </div>
+
+                    <div class="mt-6 rounded-xl border border-gray-100 bg-gray-50 p-4">
+                        <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500">Detalle de la solicitud</h4>
+                        <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-gray-700">{{ $ticket->description }}</p>
+                        <p class="mt-3 text-xs text-gray-400">Creada el {{ $ticket->created_at->format('d/m/Y H:i') }}</p>
+                    </div>
+
+                    <div class="mt-6">
+                        <div class="mb-3 flex items-center justify-between">
+                            <h4 class="font-semibold text-gray-800">Historial de respuestas</h4>
+                            <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-500">{{ $ticket->replies->count() }}</span>
+                        </div>
+                        <div class="space-y-3">
+                            @forelse($ticket->replies as $reply)
                             <article class="rounded-xl border p-4 {{ $reply->is_staff_reply ? 'border-red-100 bg-red-50/70' : 'border-gray-100 bg-white' }}">
-                                        <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <p class="text-sm font-semibold text-gray-800">{{ $reply->user?->name ?? 'Equipo de soporte' }}
-                                                @if($reply->is_staff_reply)<span class="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-light-cloud-blue">Soporte</span>@endif
-                                            </p>
-                                            <time class="text-xs text-gray-400">{{ $reply->created_at->format('d/m/Y H:i') }}</time>
-                                        </div>
-                                        <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-gray-600">{{ $reply->message }}</p>
-                                    </article>
-                                @empty
-                                    <div class="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center text-sm text-gray-400">
-                                        Aún no hay respuestas. Aquí aparecerán las actualizaciones del equipo de soporte.
-                                    </div>
-                                @endforelse
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <p class="text-sm font-semibold text-gray-800">{{ $reply->user?->name ?? 'Equipo de soporte' }}
+                                        @if($reply->is_staff_reply)<span class="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-light-cloud-blue">Soporte</span>@endif
+                                    </p>
+                                    <time class="text-xs text-gray-400">{{ $reply->created_at->format('d/m/Y H:i') }}</time>
+                                </div>
+                                <p class="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-gray-600">{{ $reply->message }}</p>
+                            </article>
+                            @empty
+                            <div class="rounded-xl border border-dashed border-gray-200 px-4 py-6 text-center text-sm text-gray-400">
+                                Aún no hay respuestas. Aquí aparecerán las actualizaciones del equipo de soporte.
                             </div>
+                            @endforelse
                         </div>
                     </div>
-                    <footer class="flex justify-end border-t border-gray-100 bg-gray-50 px-5 py-4 sm:px-7">
-                        <button type="button" @click="activeTicket = null" class="rounded-lg bg-light-cloud-blue px-4 py-2 text-sm font-semibold text-white hover:bg-red-800">Cerrar</button>
-                    </footer>
-                </section>
             </div>
-        @endforeach
+            <footer class="flex justify-end border-t border-gray-100 bg-gray-50 px-5 py-4 sm:px-7">
+                <button type="button" @click="activeTicket = null" class="rounded-lg bg-light-cloud-blue px-4 py-2 text-sm font-semibold text-white hover:bg-red-800">Cerrar</button>
+            </footer>
+            </section>
         </div>
+        @endforeach
+    </div>
 
     </div>
 </x-app-layout>

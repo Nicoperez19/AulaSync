@@ -12,7 +12,6 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-                
                 @if($canFilterSede)
                     <form method="GET" action="{{ route('soporte.dashboard') }}" class="inline-flex flex-1 sm:flex-initial items-center">
                         @if($ticketFilter !== 'todos')
@@ -32,8 +31,8 @@
                 @endif
 
                 <a href="{{ route('soporte.index') }}"
-                   class="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#D12420] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#950101]">
-                    <i class="fas fa-ticket-alt" aria-hidden="true"></i>
+                   class="inline-flex w-full sm:w-auto items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg shadow-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500">
+                    <i class="fas fa-ticket-alt text-xs" aria-hidden="true"></i>
                     <span>Ver todos los tickets</span>
                 </a>
             </div>
