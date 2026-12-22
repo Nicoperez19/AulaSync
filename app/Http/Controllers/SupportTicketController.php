@@ -556,49 +556,36 @@ class SupportTicketController extends Controller
 
         $tickets = $query->paginate(15)->withQueryString();
 
-        $stats = null;
-        if ($isTecnico) {
-            $baseStats = SupportTicket::query();
-            $this->scopeBySede($baseStats, $user);
-            if ($isGlobalAdmin && $request->filled('id_sede')) {
-                $baseStats->where('id_sede', $request->input('id_sede'));
-            }
-            $stats = [
-                'open'        => (clone $baseStats)->where('status', 'open')->count(),
-                'in_progress' => (clone $baseStats)->where('status', 'in_progress')->count(),
-                'closed'      => (clone $baseStats)->where('status', 'closed')->count(),
-            ];
-        } else {
-            $baseStats = SupportTicket::where('user_id', $user->run);
-            $stats = [
-                'open'        => (clone $baseStats)->where('status', 'open')->count(),
-                'in_progress' => (clone $baseStats)->where('status', 'in_progress')->count(),
-                'closed'      => (clone $baseStats)->where('status', 'closed')->count(),
-            ];
-        }
-
         $sedes = $isGlobalAdmin
             ? Sede::orderBy('nombre_sede')->get()
             : ($isTecnico && $user->id_sede
                 ? Sede::where('id_sede', $user->id_sede)->get()
                 : collect());
 
-        return view('centro-atencion.index', compact('tickets', 'isTecnico', 'isGlobalAdmin', 'stats', 'sedes'));
+        return view('centro-atencion.index', compact('tickets', 'isTecnico', 'isGlobalAdmin', 'sedes'));
     }
 
     /**
-     * Formulario para crear nuevo ticket.
+     * Formulario para crear nuevo ticket (solo usuarios sin perfil de soporte).
      */
     public function create()
     {
+        if ($this->isStaff(Auth::user())) {
+            return redirect()->route('soporte.index')
+                ->with('error', 'La creación de tickets está habilitada solo para usuarios sin perfil de soporte.');
+        }
+
         return view('centro-atencion.create');
     }
 
     /**
-     * Guardar nuevo ticket.
+     * Guardar nuevo ticket (solo usuarios sin perfil de soporte).
      */
     public function store(Request $request)
     {
+        if ($this->isStaff(Auth::user())) {
+            abort(403, 'Los perfiles de soporte no pueden generar nuevos tickets.');
+        }
         $validated = $request->validate([
             'title'       => 'required|string|max:200',
             'description' => 'required|string|max:5000',

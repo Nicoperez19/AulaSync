@@ -17,11 +17,19 @@
                     </p>
                 </div>
             </div>
-            <a href="{{ route('soporte.create') }}"
-               class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700">
-                <i class="fas fa-plus" aria-hidden="true"></i>
-                Nuevo Ticket
-            </a>
+            <div class="flex flex-wrap items-center gap-2.5">
+                @if($isTecnico)
+                    <x-button variant="back" href="{{ route('soporte.dashboard') }}" class="gap-2">
+                        Volver
+                    </x-button>
+                @else
+                    <a href="{{ route('soporte.create') }}"
+                       class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700">
+                        <i class="fas fa-plus" aria-hidden="true"></i>
+                        Nuevo Ticket
+                    </a>
+                @endif
+            </div>
         </div>
     </x-slot>
 
@@ -39,45 +47,6 @@
                 <i class="fas fa-exclamation-circle text-red-500"></i>
                 {{ session('error') }}
             </div>
-        @endif
-
-        {{-- Distribución de solicitudes por estado --}}
-        @if($stats)
-            @php
-                $chartTotal = $stats['open'] + $stats['in_progress'] + $stats['closed'];
-                $statusRows = [
-                    ['label' => 'Abiertas', 'value' => $stats['open'], 'color' => '#7AA2D8'],
-                    ['label' => 'En proceso', 'value' => $stats['in_progress'], 'color' => '#E2B95B'],
-                    ['label' => 'Cerradas', 'value' => $stats['closed'], 'color' => '#78B69A'],
-                ];
-            @endphp
-            <section class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5" aria-label="Gráfico de columnas de solicitudes por estado">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">Estado actual</p>
-                        <h3 class="mt-1 text-lg font-bold text-gray-800">Estado de mis tickets</h3>
-                        <p class="mt-1 text-sm text-gray-500">Distribución de tus solicitudes de soporte</p>
-                    </div>
-                    <span class="inline-flex items-center justify-center rounded-lg bg-blue-100 px-3 py-1.5 text-xs font-medium text-blue-700">{{ $chartTotal }} en total</span>
-                </div>
-                <div class="mt-3 grid grid-cols-3 gap-4 px-2" role="img" aria-label="{{ $chartTotal }} solicitudes: {{ $stats['open'] }} abiertas, {{ $stats['in_progress'] }} en proceso y {{ $stats['closed'] }} cerradas">
-                    @foreach($statusRows as $status)
-                        @php
-                            $percent = $chartTotal ? ($status['value'] / $chartTotal) * 100 : 0;
-                            $maxValue = max($stats['open'], $stats['in_progress'], $stats['closed']);
-                            $barHeight = $maxValue ? ($status['value'] / $maxValue) * 78 : 0;
-                        @endphp
-                        <div class="min-w-0 text-center">
-                            <div class="flex h-28 flex-col items-center justify-end border-b border-gray-200">
-                                <span class="mb-2 text-sm font-bold text-gray-800">{{ $status['value'] }}</span>
-                                <div class="w-full max-w-20 rounded-t-lg transition-all" style="height: {{ $barHeight }}%; min-height: {{ $status['value'] ? '8px' : '0' }}; background-color: {{ $status['color'] }}" aria-hidden="true"></div>
-                            </div>
-                            <span class="mt-2 block text-xs font-medium text-gray-600">{{ $status['label'] }}</span>
-                            <span class="mt-0.5 block text-[11px] text-gray-400">{{ number_format($percent, 0) }}%</span>
-                        </div>
-                    @endforeach
-                </div>
-            </section>
         @endif
 
         {{-- Filtros --}}
@@ -136,10 +105,12 @@
                 <div class="py-16 text-center">
                     <i class="fas fa-ticket-alt text-4xl text-gray-300 mb-4 block"></i>
                     <p class="text-gray-500 font-medium">No hay tickets disponibles</p>
-                    <p class="text-sm text-gray-400 mt-1">
-                        @if(!$isTecnico) ¿Necesitas ayuda? @endif
-                        <a href="{{ route('soporte.create') }}" class="text-light-cloud-blue underline">Crea un nuevo ticket</a>
-                    </p>
+                    @if(!$isTecnico)
+                        <p class="text-sm text-gray-400 mt-1">
+                            ¿Necesitas ayuda?
+                            <a href="{{ route('soporte.create') }}" class="text-light-cloud-blue underline">Crea un nuevo ticket</a>
+                        </p>
+                    @endif
                 </div>
             @else
                 <div class="overflow-x-auto">
@@ -151,6 +122,7 @@
                                 <th class="px-4 py-3 text-center text-xs font-semibold text-white uppercase tracking-wide">Tipo de problema</th>
                                 @if($isTecnico)
                                 <th class="px-4 py-3 text-center text-xs font-semibold text-white uppercase tracking-wide">Solicitante</th>
+                                <th class="px-4 py-3 text-center text-xs font-semibold text-white uppercase tracking-wide">Sede</th>
                                 @endif
                                 <th class="px-4 py-3 text-center text-xs font-semibold text-white uppercase tracking-wide">Prioridad</th>
                                 <th class="px-4 py-3 text-center text-xs font-semibold text-white uppercase tracking-wide">Estado</th>
