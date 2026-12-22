@@ -29,13 +29,13 @@
     </x-sidebar.link>
     @endif
 
-    @auth
-        <x-sidebar.link title="Centro de Atención" href="{{ route('soporte.dashboard') }}" :isActive="request()->routeIs('soporte.dashboard')">
+    @if($esSuperAdmin || auth()->user()?->hasRole('Soporte'))
+        <x-sidebar.link title="Centro de Atención" href="{{ route('soporte.dashboard') }}" :isActive="request()->routeIs('soporte.dashboard') || request()->routeIs('soporte.index') || request()->routeIs('soporte.reportes')">
             <x-slot name="icon">
                 <x-icons.dashboard class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
             </x-slot>
         </x-sidebar.link>
-    @endauth
+    @endif
 
     <!-- Monitoreo de Espacios - Todos los roles autorizados -->
     @if(auth()->user()->can('monitoreo de espacios') || auth()->user()->hasRole('Director'))

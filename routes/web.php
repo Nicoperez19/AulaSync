@@ -130,17 +130,12 @@ Route::middleware(['auth', 'tenant.init'])->group(function () {
     Route::get('/contactar-soporte/{ticket}', [SupportTicketController::class, 'contactarShow'])->name('soporte.contactar.show');
 });
 
-// Soporte Técnico (sistema de tickets)
+// Centro de Atención (solo Super Admin y perfil Soporte; autorización validada en controlador)
 Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')->group(function () {
-    Route::get('/dashboard', [SupportTicketController::class, 'dashboard'])
-        ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
-        ->name('dashboard');
-    Route::get('/reportes', [SupportTicketController::class, 'reportes'])
-        ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
-        ->name('reportes');
+    Route::get('/dashboard', [SupportTicketController::class, 'dashboard'])->name('dashboard');
+    Route::get('/reportes', [SupportTicketController::class, 'reportes'])->name('reportes');
     Route::get('/reportes/exportar/{formato}', [SupportTicketController::class, 'exportReportes'])
         ->where('formato', 'excel|pdf')
-        ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
         ->name('reportes.export');
     Route::redirect('/', '/soporte/tickets');
     Route::get('/tickets', [SupportTicketController::class, 'index'])->name('index');
@@ -150,9 +145,7 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
     Route::get('/{ticket}/evidencia/{index}', [SupportTicketController::class, 'downloadAttachment'])->whereNumber('index')->name('attachment');
     Route::post('/{ticket}/responder', [SupportTicketController::class, 'reply'])->name('reply');
-    Route::patch('/{ticket}/acciones', [SupportTicketController::class, 'updateActions'])
-        ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
-        ->name('actions');
+    Route::patch('/{ticket}/acciones', [SupportTicketController::class, 'updateActions'])->name('actions');
     Route::post('/{ticket}/reabrir', [SupportTicketController::class, 'reopen'])->name('reopen');
 });
 
