@@ -7,7 +7,6 @@
                 </div>
                 <div>
                     <h2 class="text-2xl font-bold leading-tight">Nuevo Ticket de Soporte</h2>
-                    <p class="text-sm text-gray-500">Describe tu problema y el equipo de soporte lo atenderá</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
@@ -33,7 +32,7 @@
                 </div>
             @endif
 
-            <form method="POST" action="{{ route('soporte.store') }}" class="space-y-5">
+            <form method="POST" action="{{ route('soporte.store') }}" enctype="multipart/form-data" class="space-y-5">
                 @csrf
 
                 <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
@@ -86,6 +85,42 @@
                         required
                     >{{ old('description') }}</textarea>
                     <p class="text-xs text-gray-400 mt-1">Cuanto más detalle incluyas, más rápido podremos ayudarte.</p>
+                </div>
+
+                {{-- Evidencia / Archivos adjuntos --}}
+                <div x-data="{ archivos: [] }">
+                    <label for="attachments" class="block text-sm font-semibold text-gray-700 dark:text-gray-200 mb-1">
+                        Evidencia o archivos adjuntos <span class="text-xs font-normal text-gray-400">(opcional)</span>
+                    </label>
+                    <label for="attachments"
+                        class="flex flex-col items-center justify-center w-full px-4 py-6 border-2 border-dashed {{ $errors->has('attachments') || $errors->has('attachments.*') ? 'border-red-400 bg-red-50/40' : 'border-gray-300 hover:border-[#D12420] bg-gray-50/60 hover:bg-red-50/20' }} rounded-xl cursor-pointer transition-colors dark:bg-dark-eval-2 dark:border-gray-600">
+                        <i class="fas fa-cloud-upload-alt text-2xl text-gray-400 mb-2" aria-hidden="true"></i>
+                        <span class="text-sm font-medium text-gray-700 dark:text-gray-200">Haz clic para seleccionar archivos o capturas de pantalla</span>
+                        <span class="text-xs text-gray-400 mt-1">JPG, PNG, WEBP, PDF, Word, Excel o TXT · Máximo 5 archivos (5 MB c/u)</span>
+                        <input
+                            id="attachments"
+                            name="attachments[]"
+                            type="file"
+                            multiple
+                            accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                            class="hidden"
+                            @change="archivos = Array.from($event.target.files).map(f => ({ name: f.name, size: (f.size / 1024).toFixed(0) + ' KB' }))"
+                        >
+                    </label>
+
+                    <template x-if="archivos.length > 0">
+                        <ul class="mt-3 space-y-1.5">
+                            <template x-for="(archivo, idx) in archivos" :key="idx">
+                                <li class="flex items-center justify-between px-3 py-2 text-xs bg-gray-50 border border-gray-200 rounded-lg dark:bg-dark-eval-2 dark:border-gray-600">
+                                    <span class="flex items-center gap-2 font-medium text-gray-700 dark:text-gray-200 truncate">
+                                        <i class="fas fa-paperclip text-gray-400"></i>
+                                        <span x-text="archivo.name" class="truncate"></span>
+                                    </span>
+                                    <span x-text="archivo.size" class="text-gray-400 shrink-0 ml-2"></span>
+                                </li>
+                            </template>
+                        </ul>
+                    </template>
                 </div>
 
                 {{-- Botones --}}

@@ -27,6 +27,7 @@ class SupportTicket extends Model
         'id_sede',
         'title',
         'description',
+        'attachments',
         'category',
         'status',
         'priority',
@@ -35,6 +36,7 @@ class SupportTicket extends Model
     ];
 
     protected $casts = [
+        'attachments' => 'array',
         'closed_at' => 'datetime',
     ];
 

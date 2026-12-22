@@ -89,8 +89,29 @@
                         </div>
                         <span class="text-xs text-gray-400">Descripción inicial</span>
                     </div>
-                    <div class="px-5 py-5 sm:px-6">
+                    <div class="px-5 py-5 sm:px-6 space-y-4">
                         <p class="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{{ $ticket->description }}</p>
+
+                        @if(!empty($ticket->attachments))
+                            <div class="pt-4 border-t border-gray-100">
+                                <p class="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2.5">
+                                    <i class="fas fa-paperclip mr-1"></i> Evidencia adjunta ({{ count($ticket->attachments) }})
+                                </p>
+                                <div class="flex flex-wrap gap-2.5">
+                                    @foreach($ticket->attachments as $index => $file)
+                                        <a href="{{ route('soporte.attachment', ['ticket' => $ticket, 'index' => $index]) }}"
+                                           target="_blank"
+                                           class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 transition hover:border-[#D12420] hover:bg-red-50/40 hover:text-[#D12420]">
+                                            <i class="fas {{ str_starts_with($file['mime'] ?? '', 'image/') ? 'fa-image text-blue-500' : 'fa-file-alt text-gray-500' }}"></i>
+                                            <span class="max-w-[200px] truncate">{{ $file['name'] ?? 'Archivo' }}</span>
+                                            @if(!empty($file['size']))
+                                                <span class="text-[11px] text-gray-400">({{ number_format($file['size'] / 1024, 0) }} KB)</span>
+                                            @endif
+                                        </a>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
                     </div>
                 </section>
 

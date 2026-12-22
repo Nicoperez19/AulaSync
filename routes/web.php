@@ -145,6 +145,7 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
     Route::redirect('/nuevo', '/soporte/nuevo-ticket');
     Route::post('/', [SupportTicketController::class, 'store'])->name('store');
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
+    Route::get('/{ticket}/evidencia/{index}', [SupportTicketController::class, 'downloadAttachment'])->whereNumber('index')->name('attachment');
     Route::post('/{ticket}/responder', [SupportTicketController::class, 'reply'])->name('reply');
     Route::patch('/{ticket}/estado', [SupportTicketController::class, 'updateStatus'])
         ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')

@@ -644,13 +644,18 @@ class SupportTicketController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'title'       => 'required|string|max:200',
-            'description' => 'required|string|max:5000',
-            'category'    => ['required', Rule::in(array_keys(SupportTicket::CATEGORIES))],
+            'title'         => 'required|string|max:200',
+            'description'   => 'required|string|max:5000',
+            'category'      => ['required', Rule::in(array_keys(SupportTicket::CATEGORIES))],
+            'attachments'   => 'nullable|array|max:5',
+            'attachments.*' => 'file|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,txt|max:5120',
         ], [
-            'title.required'       => 'El título es obligatorio.',
-            'description.required' => 'La descripción es obligatoria.',
-            'category.required'    => 'Selecciona el tipo de problema.',
+            'title.required'        => 'El título es obligatorio.',
+            'description.required'  => 'La descripción es obligatoria.',
+            'category.required'     => 'Selecciona el tipo de problema.',
+            'attachments.max'       => 'Puedes adjuntar un máximo de 5 archivos.',
+            'attachments.*.mimes'   => 'Formato no permitido. Usa JPG, PNG, WEBP, PDF, DOC, DOCX, XLS, XLSX o TXT.',
+            'attachments.*.max'     => 'Cada archivo no puede superar los 5 MB.',
         ]);
 
         $user   = Auth::user();
@@ -664,9 +669,49 @@ class SupportTicketController extends Controller
             'status'      => 'open',
         ]);
 
+        if ($request->hasFile('attachments')) {
+            $stored = [];
+            foreach ($request->file('attachments') as $file) {
+                $path = $file->store("support-tickets/{$ticket->id}", 'local');
+                $stored[] = [
+                    'path' => $path,
+                    'name' => $file->getClientOriginalName(),
+                    'mime' => $file->getClientMimeType(),
+                    'size' => $file->getSize(),
+                ];
+            }
+            $ticket->update(['attachments' => $stored]);
+        }
+
         return redirect()
             ->route('soporte.show', $ticket)
             ->with('success', 'Ticket creado correctamente. Un técnico lo atenderá a la brevedad.');
+    }
+
+    /**
+     * Descargar o visualizar evidencia adjunta de un ticket.
+     */
+    public function downloadAttachment(SupportTicket $ticket, int $index)
+    {
+        $user = Auth::user();
+        $canView = $ticket->user_id === $user->run || $this->canManageTicket($user, $ticket);
+
+        if (! $canView) {
+            abort(403, 'No tienes permiso para acceder a esta evidencia.');
+        }
+
+        $attachments = $ticket->attachments ?? [];
+        $item = $attachments[$index] ?? null;
+
+        if (! $item || empty($item['path']) || ! \Illuminate\Support\Facades\Storage::disk('local')->exists($item['path'])) {
+            abort(404, 'Archivo no encontrado.');
+        }
+
+        $fullPath = \Illuminate\Support\Facades\Storage::disk('local')->path($item['path']);
+
+        return response()->file($fullPath, [
+            'Content-Disposition' => 'inline; filename="' . addslashes($item['name'] ?? basename($item['path'])) . '"',
+        ]);
     }
 
     /**
