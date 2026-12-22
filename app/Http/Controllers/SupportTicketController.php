@@ -571,7 +571,6 @@ class SupportTicketController extends Controller
     public function contactar(Request $request)
     {
         $user = Auth::user();
-        $isTecnico = $this->isStaff($user);
 
         $query = SupportTicket::with(['assignedTo', 'replies.user'])
             ->where('user_id', $user->run)
@@ -626,7 +625,7 @@ class SupportTicketController extends Controller
             ],
         ];
 
-        return view('centro-atencion.contactar', compact('tickets', 'stats', 'chartTotal', 'statusRows', 'isTecnico'));
+        return view('centro-atencion.contactar', compact('tickets', 'stats', 'chartTotal', 'statusRows'));
     }
 
     /**

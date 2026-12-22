@@ -3,7 +3,6 @@
 namespace App\Livewire;
 
 use App\Models\Notificacion;
-use App\Models\Tenant;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
@@ -82,12 +81,6 @@ class NotificacionesCenter extends Component
     public function limpiarFiltros(): void
     {
         $this->reset(['search', 'tipo', 'estado', 'desde', 'hasta']);
-        $this->limite = 10;
-    }
-
-    public function filtrarPorTipo(string $tipo): void
-    {
-        $this->tipo = $this->tipo === $tipo ? '' : $tipo;
         $this->limite = 10;
     }
 
@@ -245,17 +238,13 @@ class NotificacionesCenter extends Component
 
     public function render()
     {
-        $usuario = Auth::user();
-
-        // ── Totales (sin filtros) para las tarjetas de resumen ──
         $total = $this->mias()->count();
         $sinLeer = $this->mias()->where('leida', false)->count();
         $leidas = $total - $sinLeer;
 
-        $porTipo = $this->mias()
-            ->selectRaw('tipo, COUNT(*) as total')
-            ->groupBy('tipo')
-            ->pluck('total', 'tipo')
+        $tiposEnBd = $this->mias()
+            ->distinct()
+            ->pluck('tipo')
             ->all();
 
         // ── Lista filtrada ──
@@ -272,7 +261,7 @@ class NotificacionesCenter extends Component
 
         // Opciones del selector: tipos conocidos + cualquier tipo presente en BD
         $tiposDisponibles = collect(Notificacion::TIPOS)->map(fn ($m) => $m['label'])->all();
-        foreach (array_keys($porTipo) as $t) {
+        foreach ($tiposEnBd as $t) {
             $tiposDisponibles[$t] ??= Notificacion::metaTipo($t)['label'];
         }
 
@@ -284,15 +273,10 @@ class NotificacionesCenter extends Component
             'total' => $total,
             'sinLeer' => $sinLeer,
             'leidas' => $leidas,
-            'porTipo' => $porTipo,
             'coincidencias' => $coincidencias,
             'mostradas' => $notificaciones->count(),
             'tiposDisponibles' => $tiposDisponibles,
             'hayFiltros' => $hayFiltros,
-            'sedeNombre' => app()->bound('tenant')
-                ? (Tenant::current()?->sede?->nombre_sede ?? Tenant::current()?->name)
-                : null,
-            'nombreUsuario' => $usuario->name,
         ]);
     }
 }
