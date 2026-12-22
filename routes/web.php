@@ -120,7 +120,8 @@ Route::middleware(['auth'])->group(function () {
 
 // Centro de Notificaciones (disponible en todas las sedes: usa la sede activa en sesión)
 Route::middleware(['auth', 'tenant.init', 'role_or_permission:Administrador|Supervisor|manejo de incidencias|acciones rapidas'])->group(function () {
-    Route::view('/notificaciones', 'notificaciones.index')->name('notificaciones.index');
+    Route::view('/centro_notificaciones', 'centro_notificaciones.index')->name('notificaciones.index');
+    Route::redirect('/notificaciones', '/centro_notificaciones');
 });
 
 // Soporte Técnico (sistema de tickets)
