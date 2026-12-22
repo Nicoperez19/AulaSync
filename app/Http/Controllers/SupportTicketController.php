@@ -318,11 +318,97 @@ class SupportTicketController extends Controller
             'total' => (clone $baseQuery)->count(),
         ];
 
-        $tickets = (clone $baseQuery)->whereIn('status', ['open', 'in_progress'])->with(['user', 'assignedTo'])->withCount('replies')
-            ->orderByRaw("FIELD(status, 'open', 'in_progress', 'closed')")
-            ->orderByDesc('support_tickets.created_at')->limit(8)->get();
+        $pendingTotal = $stats['open'] + $stats['in_progress'];
+        $urgentPendingCount = (clone $baseQuery)
+            ->whereIn('status', ['open', 'in_progress'])
+            ->where('priority', 'high')
+            ->count();
 
-        return view('centro-atencion.dashboard', array_merge($reportData, compact('stats', 'tickets', 'isStaff')));
+        $ticketFilter = (string) $request->input('ticket_filter', 'todos');
+        $ticketsQuery = (clone $baseQuery)
+            ->whereIn('status', ['open', 'in_progress'])
+            ->with(['user', 'assignedTo'])
+            ->withCount('replies');
+
+        if ($ticketFilter === 'alta') {
+            $ticketsQuery->where('priority', 'high');
+        } elseif ($ticketFilter === 'abiertos') {
+            $ticketsQuery->where('status', 'open');
+        } elseif ($ticketFilter === 'en_proceso') {
+            $ticketsQuery->where('status', 'in_progress');
+        } else {
+            $ticketFilter = 'todos';
+        }
+
+        $tickets = $ticketsQuery
+            ->orderByRaw("FIELD(priority, 'high', 'medium', 'low')")
+            ->orderBy('support_tickets.created_at', 'asc')
+            ->limit(6)
+            ->get();
+
+        // Series de efectividad de cierre y tiempo de resolución (últimas 18 semanas y últimos 6 meses)
+        $now = Carbon::now();
+        $start18w = $now->copy()->startOfWeek()->subWeeks(17);
+        $tickets18w = (clone $baseQuery)
+            ->where(function ($q) use ($start18w) {
+                $q->where('support_tickets.created_at', '>=', $start18w)
+                  ->orWhere('support_tickets.closed_at', '>=', $start18w);
+            })
+            ->get(['created_at', 'closed_at', 'status']);
+
+        $weeklySeries = [];
+        for ($i = 0; $i < 18; $i++) {
+            $wStart = $start18w->copy()->addWeeks($i);
+            $wEnd = $wStart->copy()->endOfWeek();
+            $ing = $tickets18w->filter(fn ($t) => $t->created_at && $t->created_at->between($wStart, $wEnd))->count();
+            $cerradosSemana = $tickets18w->filter(fn ($t) => $t->closed_at && $t->closed_at->between($wStart, $wEnd));
+            $cerr = $cerradosSemana->count();
+            $avgHoras = $cerr > 0
+                ? round($cerradosSemana->avg(fn ($t) => max(0, $t->created_at->diffInMinutes($t->closed_at)) / 60), 1)
+                : null;
+
+            $weeklySeries[] = [
+                'label' => 'S' . ($i + 1),
+                'ingresados' => $ing,
+                'cerrados' => $cerr,
+                'avg_horas' => $avgHoras,
+            ];
+        }
+
+        $start6m = $now->copy()->startOfMonth()->subMonths(5);
+        $tickets6m = (clone $baseQuery)
+            ->where(function ($q) use ($start6m) {
+                $q->where('support_tickets.created_at', '>=', $start6m)
+                  ->orWhere('support_tickets.closed_at', '>=', $start6m);
+            })
+            ->get(['created_at', 'closed_at', 'status']);
+
+        $monthlySeries = [];
+        for ($m = 0; $m < 6; $m++) {
+            $mStart = $start6m->copy()->addMonths($m);
+            $mEnd = $mStart->copy()->endOfMonth();
+            $ing = $tickets6m->filter(fn ($t) => $t->created_at && $t->created_at->between($mStart, $mEnd))->count();
+            $cerr = $tickets6m->filter(fn ($t) => $t->closed_at && $t->closed_at->between($mStart, $mEnd))->count();
+            $monthlySeries[] = [
+                'label' => ucfirst($mStart->copy()->locale('es')->translatedFormat('M')),
+                'ingresados' => $ing,
+                'cerrados' => $cerr,
+            ];
+        }
+
+        $periodoActualLabel = 'Semestre ' . (\App\Helpers\SemesterHelper::getCurrentPeriod() ?: $now->year);
+
+        return view('centro-atencion.dashboard', array_merge($reportData, compact(
+            'stats',
+            'pendingTotal',
+            'urgentPendingCount',
+            'ticketFilter',
+            'tickets',
+            'isStaff',
+            'weeklySeries',
+            'monthlySeries',
+            'periodoActualLabel'
+        )));
     }
 
     /** Informe detallado de gestión de soporte. */
