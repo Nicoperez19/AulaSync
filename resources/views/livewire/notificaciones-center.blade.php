@@ -39,160 +39,111 @@
 
 <div class="w-full pb-10 space-y-5">
 
-    @if ($sedeNombre)
-        <div class="flex items-center justify-between">
-            <span class="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full dark:bg-dark-eval-2 dark:text-gray-200 dark:border-gray-700">
-                <i class="fa-solid fa-building text-[#D12420]"></i> Sede {{ $sedeNombre }}
-            </span>
+    {{-- ═════════════ FILTROS Y ACCIONES ═════════════ --}}
+    <div class="p-4 sm:p-5 space-y-4 bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-dark-eval-1 dark:border-gray-700">
+
+        {{-- Fila 1: Estado (Todas / Sin leer / Leídas) + Acciones masivas --}}
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="inline-flex p-1 bg-slate-100 rounded-xl dark:bg-dark-eval-3" role="group" aria-label="Filtrar por estado">
+                @foreach (['' => 'Todas', 'no_leidas' => 'Sin leer', 'leidas' => 'Leídas'] as $valor => $texto)
+                    <button type="button" wire:click="$set('estado', '{{ $valor }}')" wire:key="estado-{{ $valor ?: 'todas' }}"
+                        class="px-3.5 py-1.5 text-sm font-semibold rounded-lg transition
+                            {{ $estado === $valor
+                                ? 'bg-[#D12420] text-white shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-gray-300 dark:hover:text-white' }}">
+                        {{ $texto }}
+                    </button>
+                @endforeach
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <button type="button" wire:click="marcarTodasComoLeidas" wire:loading.attr="disabled"
+                    @disabled($sinLeer === 0)
+                    class="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-semibold text-[#D12420] transition bg-red-50/70 border border-red-200 rounded-xl hover:bg-red-100 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-red-900/20 dark:border-red-800 dark:text-red-300">
+                    <i class="fa-solid fa-check-double text-xs"></i>
+                    <span>Marcar todas como leídas</span>
+                    @if ($sinLeer > 0)
+                        <span class="px-1.5 py-0.5 text-xs font-bold rounded-full bg-white text-[#D12420] border border-red-200 dark:bg-black/30">{{ $sinLeer }}</span>
+                    @endif
+                </button>
+
+                <button type="button" wire:click="eliminarLeidas" wire:loading.attr="disabled"
+                    wire:confirm="¿Eliminar las {{ $leidas }} notificaciones leídas? Esta acción no se puede deshacer."
+                    @disabled($leidas === 0)
+                    class="inline-flex items-center gap-2 h-9 px-3.5 text-sm font-semibold text-slate-600 transition bg-white border border-slate-200 rounded-xl hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed dark:bg-dark-eval-2 dark:border-gray-600 dark:text-gray-300">
+                    <i class="fa-regular fa-trash-can text-xs"></i>
+                    <span>Eliminar leídas</span>
+                    @if ($leidas > 0)
+                        <span class="px-1.5 py-0.5 text-xs font-bold rounded-full bg-slate-100 text-slate-700 dark:bg-dark-eval-3 dark:text-gray-200">{{ $leidas }}</span>
+                    @endif
+                </button>
+            </div>
         </div>
-    @endif
 
-    {{-- ═════════════ TARJETAS DE RESUMEN ═════════════ --}}
-    <div class="grid gap-4 md:grid-cols-3">
-        <button type="button" wire:click="limpiarFiltros"
-            class="flex items-center gap-4 p-4 text-left transition bg-white border-l-4 border-gray-800 shadow-sm rounded-xl hover:shadow-md hover:-translate-y-0.5 dark:bg-dark-eval-1">
-            <div class="flex items-center justify-center w-12 h-12 text-xl text-gray-700 bg-gray-100 rounded-xl dark:bg-dark-eval-3 dark:text-gray-200">
-                <i class="fa-solid fa-inbox"></i>
-            </div>
-            <div>
-                <p class="text-xs font-semibold tracking-wide text-gray-500 uppercase">Total</p>
-                <p class="text-3xl font-extrabold text-gray-900 dark:text-white">{{ $total }}</p>
-            </div>
-        </button>
-
-        <button type="button" wire:click="$set('estado', 'no_leidas')"
-            class="flex items-center gap-4 p-4 text-left transition bg-white border-l-4 border-[#D2091E] shadow-sm rounded-xl hover:shadow-md hover:-translate-y-0.5 dark:bg-dark-eval-1">
-            <div class="flex items-center justify-center w-12 h-12 text-xl text-[#D2091E] bg-red-50 rounded-xl dark:bg-red-900/30">
-                <i class="fa-solid fa-envelope-open-text"></i>
-            </div>
-            <div>
-                <p class="text-xs font-semibold tracking-wide text-gray-500 uppercase">Sin leer</p>
-                <p class="text-3xl font-extrabold text-[#D2091E]">{{ $sinLeer }}</p>
-            </div>
-        </button>
-
-        <div class="p-4 bg-white border-l-4 border-blue-500 shadow-sm rounded-xl dark:bg-dark-eval-1">
-            <p class="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase">Por tipo</p>
-            @if (count($porTipo))
-                <div class="flex flex-wrap gap-2">
-                    @foreach ($porTipo as $t => $cantidad)
-                        @php
-                            $m = \App\Models\Notificacion::metaTipo($t);
-                            $e = $estilos[$m['color']] ?? $estilos['slate'];
-                            $activo = $tipo === $t;
-                        @endphp
-                        <button type="button" wire:click="filtrarPorTipo('{{ $t }}')" wire:key="chip-{{ $t }}"
-                            title="Filtrar por {{ $m['label'] }}"
-                            class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full ring-1 transition {{ $e['chip'] }} {{ $activo ? 'ring-2 scale-105 shadow' : 'hover:scale-105' }}">
-                            <i class="fa-solid {{ $m['icon'] }}"></i>
-                            {{ $m['label'] }}
-                            <span class="px-1.5 rounded-full bg-white/70 dark:bg-black/20">{{ $cantidad }}</span>
-                        </button>
-                    @endforeach
-                </div>
-            @else
-                <p class="text-sm text-gray-400">Sin notificaciones</p>
-            @endif
-        </div>
-    </div>
-
-    {{-- ═════════════ FILTROS + ACCIONES (juntos) ═════════════ --}}
-    <div class="p-4 space-y-3 bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-dark-eval-1 dark:border-gray-700">
-
-        {{-- Fila 1: búsqueda, tipo, estado --}}
+        {{-- Fila 2: Búsqueda, Tipo, Rango de Fechas y Atajos --}}
         <div class="flex flex-wrap items-center gap-3">
-            <div class="relative flex-1 min-w-[220px]">
-                <i class="absolute text-gray-400 -translate-y-1/2 fa-solid fa-magnifying-glass left-3 top-1/2"></i>
+            <div class="relative flex-1 min-w-[240px]">
+                <i class="absolute text-gray-400 -translate-y-1/2 fa-solid fa-magnifying-glass left-3.5 top-1/2 text-sm"></i>
                 <input type="search" wire:model.live.debounce.350ms="search"
                     placeholder="Buscar en título, mensaje, sala o profesor..."
-                    class="{{ $inputBase }} w-full pl-9" aria-label="Buscar notificaciones">
+                    class="{{ $inputBase }} w-full pl-10 rounded-xl" aria-label="Buscar notificaciones">
                 <span wire:loading wire:target="search" class="absolute -translate-y-1/2 right-3 top-1/2">
                     <i class="text-gray-400 fa-solid fa-circle-notch fa-spin"></i>
                 </span>
             </div>
 
-            <select wire:model.live="tipo" class="{{ $inputBase }} min-w-[190px]" aria-label="Filtrar por tipo">
-                <option value="">Todos los tipos</option>
-                @foreach ($tiposDisponibles as $clave => $etiqueta)
-                    <option value="{{ $clave }}">{{ $etiqueta }}</option>
-                @endforeach
-            </select>
+            <div class="relative min-w-[200px]">
+                <i class="absolute text-gray-400 -translate-y-1/2 pointer-events-none fa-solid fa-filter left-3.5 top-1/2 text-xs"></i>
+                <select wire:model.live="tipo" class="{{ $inputBase }} w-full pl-9 pr-8 rounded-xl" aria-label="Filtrar por tipo">
+                    <option value="">Todos los tipos</option>
+                    @foreach ($tiposDisponibles as $clave => $etiqueta)
+                        <option value="{{ $clave }}">{{ $etiqueta }}</option>
+                    @endforeach
+                </select>
+            </div>
 
-            <div class="inline-flex p-1 bg-gray-100 rounded-lg dark:bg-dark-eval-3" role="group" aria-label="Filtrar por estado">
-                @foreach (['' => 'Todas', 'no_leidas' => 'Sin leer', 'leidas' => 'Leídas'] as $valor => $texto)
-                    <button type="button" wire:click="$set('estado', '{{ $valor }}')" wire:key="estado-{{ $valor ?: 'todas' }}"
-                        class="px-3 py-1.5 text-sm font-semibold rounded-md transition
-                            {{ $estado === $valor
-                                ? 'bg-[#D2091E] text-white shadow'
-                                : 'text-gray-600 hover:bg-white dark:text-gray-300 dark:hover:bg-dark-eval-1' }}">
-                        {{ $texto }}
-                    </button>
-                @endforeach
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-semibold text-slate-700 dark:text-gray-300">Fecha:</span>
+                <label class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-gray-400">
+                    <span>Desde</span>
+                    <input type="date" wire:model.live="desde" max="{{ now()->toDateString() }}" class="{{ $inputBase }} rounded-xl">
+                </label>
+                <label class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-gray-400">
+                    <span>Hasta</span>
+                    <input type="date" wire:model.live="hasta" max="{{ now()->toDateString() }}" class="{{ $inputBase }} rounded-xl">
+                </label>
+
+                <div class="flex items-center gap-1.5 ml-1">
+                    @foreach (['hoy' => 'Hoy', '7d' => '7 días', '30d' => '30 días'] as $clave => $texto)
+                        <button type="button" wire:click="rangoRapido('{{ $clave }}')"
+                            class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition bg-slate-100 rounded-lg hover:bg-slate-200 dark:bg-dark-eval-3 dark:text-gray-300 dark:hover:bg-dark-eval-2">
+                            {{ $texto }}
+                        </button>
+                    @endforeach
+                </div>
             </div>
         </div>
 
-        {{-- Fila 2: fechas + atajos + ACCIONES (pegadas a los filtros) --}}
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <label class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300">
-                Desde
-                <input type="date" wire:model.live="desde" max="{{ now()->toDateString() }}" class="{{ $inputBase }}">
-            </label>
-            <label class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-300">
-                Hasta
-                <input type="date" wire:model.live="hasta" max="{{ now()->toDateString() }}" class="{{ $inputBase }}">
-            </label>
-
-            <div class="flex items-center gap-1.5">
-                @foreach (['hoy' => 'Hoy', '7d' => '7 días', '30d' => '30 días'] as $clave => $texto)
-                    <button type="button" wire:click="rangoRapido('{{ $clave }}')"
-                        class="px-2.5 py-1 text-xs font-semibold text-gray-600 transition bg-gray-100 rounded-full hover:bg-gray-200 dark:bg-dark-eval-3 dark:text-gray-300">
-                        {{ $texto }}
-                    </button>
-                @endforeach
-            </div>
-
-            <span class="hidden w-px h-7 bg-gray-300 sm:block dark:bg-gray-600"></span>
-
-            <button type="button" wire:click="marcarTodasComoLeidas" wire:loading.attr="disabled"
-                @disabled($sinLeer === 0)
-                class="inline-flex items-center gap-2 h-10 px-4 text-sm font-bold text-white transition rounded-lg shadow-sm bg-[#D2091E] hover:bg-[#B30719] disabled:opacity-40 disabled:cursor-not-allowed">
-                <i class="fa-solid fa-check-double"></i>
-                Marcar todas como leídas
-                @if ($sinLeer > 0)
-                    <span class="px-1.5 text-xs rounded-full bg-white/25">{{ $sinLeer }}</span>
+        {{-- Fila 3: Contador de resultados y Limpiar filtros --}}
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <p class="text-xs text-slate-500 dark:text-gray-400" wire:loading.remove wire:target="search,tipo,estado,desde,hasta,rangoRapido,limpiarFiltros">
+                Mostrando {{ $mostradas }} de {{ $coincidencias }} {{ $coincidencias === 1 ? 'notificación' : 'notificaciones' }}
+                @if ($hayFiltros && $total !== $coincidencias)
+                    (de {{ $total }} en total)
                 @endif
-            </button>
-
-            <button type="button" wire:click="eliminarLeidas" wire:loading.attr="disabled"
-                wire:confirm="¿Eliminar las {{ $leidas }} notificaciones leídas? Esta acción no se puede deshacer."
-                @disabled($leidas === 0)
-                class="inline-flex items-center gap-2 h-10 px-4 text-sm font-bold text-[#D2091E] transition bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed dark:bg-red-900/20 dark:border-red-800">
-                <i class="fa-solid fa-trash-can"></i>
-                Eliminar leídas
-                @if ($leidas > 0)
-                    <span class="px-1.5 text-xs bg-white rounded-full dark:bg-black/20">{{ $leidas }}</span>
-                @endif
-            </button>
+            </p>
 
             @if ($hayFiltros)
                 <button type="button" wire:click="limpiarFiltros"
-                    class="inline-flex items-center gap-1.5 h-10 px-3 text-sm font-semibold text-gray-500 transition rounded-lg hover:text-[#D2091E] hover:bg-gray-100 dark:hover:bg-dark-eval-3">
+                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-[#D12420] dark:text-gray-400">
                     <i class="fa-solid fa-filter-circle-xmark"></i> Limpiar filtros
                 </button>
             @endif
         </div>
-
-        <p class="text-xs text-gray-500 dark:text-gray-400" wire:loading.remove wire:target="search,tipo,estado,desde,hasta,rangoRapido,limpiarFiltros,filtrarPorTipo">
-            @if ($hayFiltros)
-                {{ $coincidencias }} {{ $coincidencias === 1 ? 'resultado' : 'resultados' }} de {{ $total }}
-            @else
-                Mostrando {{ $mostradas }} de {{ $coincidencias }}
-            @endif
-        </p>
     </div>
 
     {{-- ═════════════ LISTA ═════════════ --}}
-    <div class="relative space-y-5" wire:loading.class="opacity-60" wire:target="search,tipo,estado,desde,hasta,rangoRapido,limpiarFiltros,filtrarPorTipo">
+    <div class="relative space-y-5" wire:loading.class="opacity-60" wire:target="search,tipo,estado,desde,hasta,rangoRapido,limpiarFiltros">
 
         @forelse ($grupos as $dia => $items)
             <section wire:key="dia-{{ \Illuminate\Support\Str::slug($dia) }}">
@@ -306,15 +257,4 @@
             </div>
         @endif
     </div>
-
-    <style>
-        @keyframes wiggle {
-            0%, 100% { transform: rotate(0deg); }
-            15% { transform: rotate(14deg); }
-            30% { transform: rotate(-12deg); }
-            45% { transform: rotate(8deg); }
-            60% { transform: rotate(-6deg); }
-            75% { transform: rotate(0deg); }
-        }
-    </style>
 </div>
