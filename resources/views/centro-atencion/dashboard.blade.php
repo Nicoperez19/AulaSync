@@ -12,11 +12,7 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-                <span class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 shadow-2xs">
-                    <i class="fa-regular fa-calendar text-gray-400"></i>
-                    <span>{{ $periodoActualLabel }} (18 sem.)</span>
-                </span>
-
+                
                 @if($canFilterSede)
                     <form method="GET" action="{{ route('soporte.dashboard') }}" class="inline-flex flex-1 sm:flex-initial items-center">
                         @if($ticketFilter !== 'todos')
@@ -43,20 +39,6 @@
             </div>
         </div>
     </x-slot>
-
-    @php
-        $totalBase = max(1, (int) $stats['total']);
-        $pctOpen = round(($stats['open'] / $totalBase) * 100);
-        $pctInProgress = round(($stats['in_progress'] / $totalBase) * 100);
-        $pctClosed = round(($stats['closed'] / $totalBase) * 100);
-
-        $ingresados18w = collect($weeklySeries)->sum('ingresados');
-        $cerrados18w = collect($weeklySeries)->sum('cerrados');
-        $avgMinutes = $reportStats['average_resolution_minutes'] ?? null;
-        $avgResLabel = $avgMinutes !== null
-            ? intdiv((int) round($avgMinutes), 60) . ' h ' . ((int) round($avgMinutes) % 60) . ' m'
-            : 'Sin datos';
-    @endphp
 
     <div class="space-y-5 pb-10">
 
@@ -167,17 +149,12 @@
                 {{-- Vista móvil / tablet (< md): tarjetas apiladas --}}
                 <div class="divide-y divide-gray-100 md:hidden">
                     @foreach($tickets as $ticket)
-                        @php
-                            $pc = $ticket->priorityColor();
-                            $sc = $ticket->statusColor();
-                            $sedeNombre = $sedes->firstWhere('id_sede', $ticket->id_sede)?->nombre_sede ?? 'Sin sede';
-                        @endphp
                         <div class="p-4 space-y-2.5">
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0">
                                     <span class="font-mono text-xs text-gray-400">#TK-{{ $ticket->id }}</span>
                                     <h4 class="font-semibold text-gray-800 text-sm leading-snug">{{ $ticket->title }}</h4>
-                                    <p class="text-xs text-gray-400 mt-0.5">{{ $ticket->user?->name ?? 'Usuario' }} · {{ $sedeNombre }}</p>
+                                    <p class="text-xs text-gray-400 mt-0.5">{{ $ticket->user?->name ?? 'Usuario' }} · {{ $ticket->sede_nombre }}</p>
                                 </div>
                                 @if($ticket->isOpen())
                                     <a href="{{ route('soporte.show', $ticket) }}"
@@ -192,16 +169,14 @@
                                 @endif
                             </div>
                             <div class="flex flex-wrap items-center gap-2 text-xs">
-                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold
-                                    {{ $pc === 'red' ? 'bg-red-50 text-[#D12420]' : ($pc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600') }}">
+                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold {{ $ticket->priority_badge_class }}">
                                     {{ $ticket->priorityLabel() }}
                                 </span>
-                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold
-                                    {{ $sc === 'blue' ? 'bg-blue-50 text-blue-700' : ($sc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700') }}">
+                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold {{ $ticket->status_badge_class }}">
                                     {{ $ticket->statusLabel() }}
                                 </span>
                                 <span class="text-gray-400">{{ $ticket->categoryLabel() }}</span>
-                                <span class="ml-auto text-gray-500 font-medium">{{ $ticket->created_at->locale('es')->diffForHumans(null, true) }}</span>
+                                <span class="ml-auto text-gray-500 font-medium">{{ $ticket->espera_label }}</span>
                             </div>
                         </div>
                     @endforeach
@@ -222,11 +197,6 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100">
                             @foreach($tickets as $ticket)
-                                @php
-                                    $pc = $ticket->priorityColor();
-                                    $sc = $ticket->statusColor();
-                                    $sedeNombre = $sedes->firstWhere('id_sede', $ticket->id_sede)?->nombre_sede ?? 'Sin sede';
-                                @endphp
                                 <tr class="transition-colors hover:bg-gray-50/80">
                                     <td class="px-5 py-3.5">
                                         <div class="flex items-center gap-2">
@@ -236,23 +206,21 @@
                                         <p class="mt-0.5 text-xs text-gray-400">{{ $ticket->user?->name ?? 'Usuario' }}</p>
                                     </td>
                                     <td class="px-4 py-3.5">
-                                        <p class="text-xs font-medium text-gray-700">{{ $sedeNombre }}</p>
+                                        <p class="text-xs font-medium text-gray-700">{{ $ticket->sede_nombre }}</p>
                                         <p class="text-xs text-gray-400">{{ $ticket->categoryLabel() }}</p>
                                     </td>
                                     <td class="px-4 py-3.5 text-center">
-                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
-                                            {{ $pc === 'red' ? 'bg-red-50 text-[#D12420]' : ($pc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600') }}">
+                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold {{ $ticket->priority_badge_class }}">
                                             {{ $ticket->priorityLabel() }}
                                         </span>
                                     </td>
                                     <td class="px-4 py-3.5 text-center">
-                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold
-                                            {{ $sc === 'blue' ? 'bg-blue-50 text-blue-700' : ($sc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700') }}">
+                                        <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold {{ $ticket->status_badge_class }}">
                                             {{ $ticket->statusLabel() }}
                                         </span>
                                     </td>
                                     <td class="px-4 py-3.5 text-right text-xs font-medium text-gray-600">
-                                        {{ $ticket->created_at->locale('es')->diffForHumans(null, true) }}
+                                        {{ $ticket->espera_label }}
                                     </td>
                                     <td class="px-5 py-3.5 text-right">
                                         @if($ticket->isOpen())

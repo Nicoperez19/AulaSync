@@ -340,11 +340,29 @@ class SupportTicketController extends Controller
             $ticketFilter = 'todos';
         }
 
+        $sedesById = $reportData['sedes']->keyBy('id_sede');
         $tickets = $ticketsQuery
             ->orderByRaw("FIELD(priority, 'high', 'medium', 'low')")
             ->orderBy('support_tickets.created_at', 'asc')
             ->limit(6)
-            ->get();
+            ->get()
+            ->each(function ($ticket) use ($sedesById) {
+                $pc = $ticket->priorityColor();
+                $sc = $ticket->statusColor();
+                $ticket->sede_nombre = $sedesById->get($ticket->id_sede)?->nombre_sede ?? 'Sin sede';
+                $ticket->priority_badge_class = $pc === 'red'
+                    ? 'bg-red-50 text-[#D12420]'
+                    : ($pc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600');
+                $ticket->status_badge_class = $sc === 'blue'
+                    ? 'bg-blue-50 text-blue-700'
+                    : ($sc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700');
+                $ticket->espera_label = $ticket->created_at->locale('es')->diffForHumans(null, true);
+            });
+
+        $totalBase = max(1, (int) $stats['total']);
+        $pctOpen = (int) round(($stats['open'] / $totalBase) * 100);
+        $pctInProgress = (int) round(($stats['in_progress'] / $totalBase) * 100);
+        $pctClosed = (int) round(($stats['closed'] / $totalBase) * 100);
 
         // Series de efectividad de cierre y tiempo de resolución (últimas 18 semanas y últimos 6 meses)
         $now = Carbon::now();
@@ -397,16 +415,28 @@ class SupportTicketController extends Controller
         }
 
         $periodoActualLabel = 'Semestre ' . (\App\Helpers\SemesterHelper::getCurrentPeriod() ?: $now->year);
+        $ingresados18w = collect($weeklySeries)->sum('ingresados');
+        $cerrados18w = collect($weeklySeries)->sum('cerrados');
+        $avgMinutes = $reportData['reportStats']['average_resolution_minutes'] ?? null;
+        $avgResLabel = $avgMinutes !== null
+            ? intdiv((int) round($avgMinutes), 60) . ' h ' . ((int) round($avgMinutes) % 60) . ' m'
+            : 'Sin datos';
 
         return view('centro-atencion.dashboard', array_merge($reportData, compact(
             'stats',
             'pendingTotal',
             'urgentPendingCount',
+            'pctOpen',
+            'pctInProgress',
+            'pctClosed',
             'ticketFilter',
             'tickets',
             'isStaff',
             'weeklySeries',
             'monthlySeries',
+            'ingresados18w',
+            'cerrados18w',
+            'avgResLabel',
             'periodoActualLabel'
         )));
     }
