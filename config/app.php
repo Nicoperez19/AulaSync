@@ -24,7 +24,7 @@ return [
     |
     */
 
-    'name' => env('APP_NAME', 'SIA | Sistema de Información de Aulas'),
+    'name' => env('APP_NAME', 'SIA (Sistema de Información de Aulas)'),
 
     /*
     |--------------------------------------------------------------------------

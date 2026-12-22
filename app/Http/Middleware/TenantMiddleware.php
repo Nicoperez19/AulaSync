@@ -34,6 +34,7 @@ class TenantMiddleware
     protected $excludedPaths = [
         'sedes/selection',
         'sedes/redirect',
+        'soporte',
         'tenant/initialization',
         'docente/sede-no-inicializada',
         'login',
@@ -113,6 +114,12 @@ class TenantMiddleware
         // Si tenemos un tenant válido
         if ($tenantSet) {
             $tenant = Tenant::current();
+
+            // Si la sede es Concepción y el usuario no es Super Admin, bloquear acceso
+            if ($tenant && strtoupper($tenant->sede_id ?? '') === 'CCP' && Auth::check() && !Auth::user()->isSuperAdmin()) {
+                session()->forget(['tenant_id', 'tenant']);
+                return redirect()->route('sedes.selection')->with('error', 'La sede de Concepción aún no se encuentra activa en el sistema.');
+            }
 
             // Verificar si necesita inicialización
             // ¡IMPORTANTE! Si ya estamos en las rutas de inicialización, las exclusiones de arriba (PASO 2)
