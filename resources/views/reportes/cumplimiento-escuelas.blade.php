@@ -48,7 +48,9 @@
                     <label for="periodo" class="block text-xs font-bold text-gray-700 uppercase mb-1">Semestre</label>
                     <select name="periodo" id="periodo" class="w-full text-xs sm:text-sm rounded-xl border border-gray-300 bg-white py-2 px-3 focus:border-[#D12420] focus:ring-2 focus:ring-[#D12420]/20">
                         @foreach($periodosDisponibles as $p)
-                            <option value="{{ $p }}" {{ $periodo === $p ? 'selected' : '' }}>{{ $p }}</option>
+                            @php($codigoPeriodo = is_object($p) ? $p->codigo : $p)
+                            @php($labelPeriodo = is_object($p) ? ($p->display_label ?? $p->codigo) : $p)
+                            <option value="{{ $codigoPeriodo }}" {{ $periodo === $codigoPeriodo ? 'selected' : '' }}>{{ $labelPeriodo }}</option>
                         @endforeach
                     </select>
                 </div>
