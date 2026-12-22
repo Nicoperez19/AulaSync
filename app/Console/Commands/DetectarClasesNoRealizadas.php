@@ -5,7 +5,6 @@ namespace App\Console\Commands;
 use App\Helpers\EspacioAliasHelper;
 use App\Helpers\ModulosHelper;
 use App\Helpers\SemesterHelper;
-use App\Helpers\ModulosHelper;
 use App\Models\ClaseNoRealizada;
 use App\Models\DiaFeriado;
 use App\Models\Notificacion;
