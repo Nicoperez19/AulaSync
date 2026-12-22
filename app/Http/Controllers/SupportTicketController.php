@@ -841,55 +841,6 @@ class SupportTicketController extends Controller
     }
 
     /**
-     * Cambiar el estado del ticket (solo staff).
-     */
-    public function updateStatus(Request $request, SupportTicket $ticket)
-    {
-        if (!$this->canManageTicket(Auth::user(), $ticket)) {
-            abort(403);
-        }
-
-        $request->validate(['status' => 'required|in:open,in_progress,closed']);
-
-        $data = ['status' => $request->status];
-        if ($request->status === 'closed') {
-            $data['closed_at'] = now();
-        } elseif ($ticket->isClosed()) {
-            $data['closed_at'] = null;
-        }
-
-        $ticket->update($data);
-
-        $label = match ($request->status) {
-            'open'        => 'marcado como abierto',
-            'in_progress' => 'marcado como en proceso',
-            'closed'      => 'cerrado',
-            default       => 'actualizado',
-        };
-
-        return back()->with('success', "Ticket {$label} correctamente.");
-    }
-
-    /**
-     * Asignar técnico a un ticket.
-     */
-    public function assign(Request $request, SupportTicket $ticket)
-    {
-        if (!$this->canManageTicket(Auth::user(), $ticket)) {
-            abort(403);
-        }
-
-        $request->validate(['assigned_to' => 'nullable|exists:users,run']);
-
-        $ticket->update([
-            'assigned_to' => $request->assigned_to ?: null,
-            'status'      => $request->assigned_to ? 'in_progress' : $ticket->status,
-        ]);
-
-        return back()->with('success', 'Asignación actualizada.');
-    }
-
-    /**
      * Actualizar estado y asignación en una sola acción desde Acciones de soporte.
      */
     public function updateActions(Request $request, SupportTicket $ticket)
@@ -913,21 +864,6 @@ class SupportTicketController extends Controller
         ]);
 
         return back()->with('success', 'Cambios guardados correctamente.');
-    }
-
-    /**
-     * Cerrar ticket (dueño o staff).
-     */
-    public function close(SupportTicket $ticket)
-    {
-        $user = Auth::user();
-        if ($ticket->user_id !== $user->run && !$this->canManageTicket($user, $ticket)) {
-            abort(403);
-        }
-
-        $ticket->update(['status' => 'closed', 'closed_at' => now()]);
-
-        return back()->with('success', 'Ticket cerrado correctamente.');
     }
 
     /**

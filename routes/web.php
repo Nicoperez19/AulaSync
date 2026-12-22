@@ -150,16 +150,9 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
     Route::get('/{ticket}/evidencia/{index}', [SupportTicketController::class, 'downloadAttachment'])->whereNumber('index')->name('attachment');
     Route::post('/{ticket}/responder', [SupportTicketController::class, 'reply'])->name('reply');
-    Route::patch('/{ticket}/estado', [SupportTicketController::class, 'updateStatus'])
-        ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
-        ->name('status');
-    Route::patch('/{ticket}/asignar', [SupportTicketController::class, 'assign'])
-        ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
-        ->name('assign');
     Route::patch('/{ticket}/acciones', [SupportTicketController::class, 'updateActions'])
         ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
         ->name('actions');
-    Route::post('/{ticket}/cerrar', [SupportTicketController::class, 'close'])->name('close');
     Route::post('/{ticket}/reabrir', [SupportTicketController::class, 'reopen'])->name('reopen');
 });
 
