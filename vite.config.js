@@ -50,6 +50,9 @@ export default defineConfig({
     esbuild: {
         drop: ['console', 'debugger'],
     },
+    server: {
+        host: '127.0.0.1',
+    },
     plugins: [
         manualProcessorPlugin(),
         laravel({
@@ -58,6 +61,7 @@ export default defineConfig({
                 'resources/js/app.js',
                 'resources/js/dashboard.js',
                 'resources/js/tablero.js',
+                'resources/js/centro-atencion.js',
             ],
             refresh: true,
         }),

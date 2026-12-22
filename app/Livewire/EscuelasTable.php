@@ -67,7 +67,7 @@ class EscuelasTable extends Component
                     }
                 });
             })
-            ->orderBy($this->sortField, $this->sortDirection)
+            ->orderBy(in_array($this->sortField, ['id_area_academica', 'nombre_area_academica'], true) ? $this->sortField : 'nombre_area_academica', $this->sortDirection === 'desc' ? 'desc' : 'asc')
             ->paginate($this->perPage);
 
         return view('livewire.escuelas-table', compact('escuelas'));

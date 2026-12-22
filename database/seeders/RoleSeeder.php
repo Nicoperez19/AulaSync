@@ -19,6 +19,7 @@ class RoleSeeder extends Seeder
         $roleUsuario = Role::firstOrCreate(['name' => 'Usuario']);
         $roleProfesor = Role::firstOrCreate(['name' => 'Profesor']);
         $roleControlDocente = Role::firstOrCreate(['name' => 'Control Docente']);
+        $roleSoporte = Role::firstOrCreate(['name' => 'Soporte']);
         $roleEstudiantePractica = Role::firstOrCreate(['name' => 'Estudiante en Práctica']);
 
         $permission1 = Permission::firstOrCreate(['name' => 'dashboard']);
@@ -49,6 +50,8 @@ class RoleSeeder extends Seeder
         $permission26 = Permission::firstOrCreate(['name' => 'gestionar licencias profesores']);
         $permission27 = Permission::firstOrCreate(['name' => 'gestionar recuperacion clases']);
         $permission28 = Permission::firstOrCreate(['name' => 'mantenedor de feriados']);
+        $permission29 = Permission::firstOrCreate(['name' => 'manejo de incidencias']);
+        $permissionSoporte = Permission::firstOrCreate(['name' => 'gestionar tickets de soporte']);
 
         $roleAdmin->syncPermissions([
             $permission1, $permission2, $permission3, $permission4, $permission5,
@@ -56,7 +59,7 @@ class RoleSeeder extends Seeder
             $permission11, $permission12, $permission13, $permission14, $permission15,
             $permission16, $permission17, $permission18, $permission19, $permission20,
             $permission21, $permission22, $permission23, $permission24, $permission25,
-            $permission26, $permission27, $permission28,
+            $permission26, $permission27, $permission28, $permission29,
         ]);
 
         $roleSupervisor->syncPermissions([
@@ -81,7 +84,10 @@ class RoleSeeder extends Seeder
             $permission10, $permission12, $permission15, $permission22,
         ]);
 
-        // Estudiante en Práctica: acceso a dashboard, reportes, monitoreo, horarios, tablero y visor
+
+        $roleSoporte->syncPermissions([$permissionSoporte]);
+
+        // Estudiante en Práctica: acceso a dashboard, monitoreo, horarios, tablero y reportes
         $roleEstudiantePractica->syncPermissions([
             $permission1,  // dashboard
             $permission14, // reportes (lista de clases registradas y no registradas)

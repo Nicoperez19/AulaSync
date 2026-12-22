@@ -3,6 +3,7 @@
 namespace App\Helpers;
 
 use App\Models\CursoVerano;
+use App\Models\Horario;
 use App\Models\PeriodoAcademico;
 use Carbon\Carbon;
 

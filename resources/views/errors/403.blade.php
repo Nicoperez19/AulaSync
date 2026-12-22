@@ -1,5 +1,43 @@
-@extends('errors::minimal')
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Acceso restringido - SIA (Sistema de Información de Aulas)</title>
 
-@section('title', __('Forbidden'))
-@section('code', '403')
-@section('message', __($exception->getMessage() ?: 'Forbidden'))
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 font-['Roboto'] antialiased min-h-screen flex items-center justify-center p-4">
+    <div class="max-w-md w-full bg-white rounded-2xl shadow-xl overflow-hidden text-center border border-gray-100">
+        <!-- Header Banner Rojo Institucional -->
+        <div class="bg-red-700 p-6 text-white relative">
+            <div class="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto mb-3 backdrop-blur-sm">
+                <i class="fa-solid fa-lock text-3xl text-white"></i>
+            </div>
+            <h1 class="text-2xl font-bold">Acceso restringido</h1>
+        </div>
+
+        <!-- Contenido -->
+        <div class="p-6 space-y-6">
+            <div class="flex justify-center pt-1">
+                <a href="{{ url('/') }}"
+                   onclick="if (window.history.length > 1) { window.history.back(); return false; }"
+                   class="inline-flex items-center justify-center w-full sm:w-auto px-8 py-3 bg-[#D2091E] hover:bg-[#B50718] text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all duration-200 gap-2.5">
+                    <i class="fa-solid fa-arrow-left text-sm"></i>
+                    <span>Volver</span>
+                </a>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="bg-gray-50 px-6 py-3 border-t border-gray-100 text-xs text-gray-400">
+            SIA &bull; Sistema de Información de Aulas
+        </div>
+    </div>
+</body>
+</html>

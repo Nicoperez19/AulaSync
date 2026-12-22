@@ -29,8 +29,17 @@
     </x-sidebar.link>
     @endif
 
+    @if($esSuperAdmin || auth()->user()?->hasRole('Soporte'))
+        <x-sidebar.link title="Centro de Atención" href="{{ route('soporte.dashboard') }}" :isActive="request()->routeIs('soporte.dashboard') || request()->routeIs('soporte.index') || request()->routeIs('soporte.reportes')">
+            <x-slot name="icon">
+                <x-icons.dashboard class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
+            </x-slot>
+        </x-sidebar.link>
+    @endif
+
     <!-- Monitoreo de Espacios - Todos los roles autorizados -->
     @if(auth()->user()->can('monitoreo de espacios') || auth()->user()->hasRole('Director'))
+
         <x-sidebar.link title="Monitoreo de Espacios"
             href="{{ $primerMapa ? route('plano.show', $primerMapa->id_mapa) : '#' }}"
             :isActive="request()->routeIs('plano.show')"
@@ -92,16 +101,6 @@
         </x-sidebar.link>
     @endif
 
-    <!-- Acciones Rápidas - Solo Administrador y Supervisor -->
-    @can('admin panel')
-        <x-sidebar.link title="Acciones Rápidas" href="{{ route('quick-actions.index') }}"
-            :isActive="request()->routeIs('quick-actions.*')">
-            <x-slot name="icon">
-                <x-icons.config class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
-            </x-slot>
-        </x-sidebar.link>
-    @endcan
-
     <!-- Control Docente - Dropdown con sublinks (ordenados alfabéticamente) -->
     @canany(['gestionar licencias profesores', 'gestionar recuperacion clases', 'reportes', 'mantenedor de reservas'])
         <x-sidebar.dropdown title="Control Docente" :active="request()->routeIs('control-docente.*') || request()->routeIs('clases-no-realizadas.*') || request()->routeIs('clases-temporales.*') || request()->routeIs('reportes.cumplimiento-escuelas') || request()->routeIs('solicitudes-reservas.*') || request()->routeIs('reservas.index')">
@@ -136,6 +135,16 @@
             :isActive="request()->routeIs('reportes.auditoria-clases.*') || request()->routeIs('reportes.auditoria-reagendamientos.*')">
             <x-slot name="icon">
                 <i class="flex-shrink-0 w-6 h-6 text-center fa-solid fa-clipboard-user" aria-hidden="true"></i>
+            </x-slot>
+        </x-sidebar.link>
+    @endcan
+
+    <!-- Acciones Rápidas - Solo Administrador y Supervisor -->
+    @can('admin panel')
+        <x-sidebar.link title="Acciones Rápidas" href="{{ route('quick-actions.index') }}"
+            :isActive="request()->routeIs('quick-actions.*')">
+            <x-slot name="icon">
+                <x-icons.config class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
             </x-slot>
         </x-sidebar.link>
     @endcan

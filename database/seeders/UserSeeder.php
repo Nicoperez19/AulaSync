@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Profesor;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Role;
 
 class UserSeeder extends Seeder
 {
@@ -14,7 +15,7 @@ class UserSeeder extends Seeder
     public function run(): void
     {
         // RUNs de usuarios base del sistema que no deben ser modificados
-        $baseUserRuns = ['19716146', '11111111', '99999999', '00000000', '18687107', '16600867', '10044790', '10813458', '12769832', '19405833'];
+        $baseUserRuns = ['19716146', '11111111', '99999999', '00000000', '18687107', '16600867', '10044790', '10813458', '12769832', '19405833', '90000001'];
 
         // Crear usuarios base del sistema (siempre se crean/actualizan)
         User::updateOrCreate(
@@ -108,6 +109,15 @@ class UserSeeder extends Seeder
         )->assignRole('Usuario');
 
         User::updateOrCreate(
+            ['run' => '90000001'],
+            [
+                'name' => 'Soporte',
+                'email' => 'soporte.sia@ucsc.cl',
+                'password' => bcrypt('passwordsoporte'),
+            ]
+        )->assignRole('Soporte');
+
+        User::updateOrCreate(
             ['run' => '00000000'],
             [
                 'name' => 'Profesor',
@@ -182,8 +192,8 @@ class UserSeeder extends Seeder
                 );
 
                 // Asignar rol Profesor si existe y el usuario no tiene ya ese rol
-                if (\Spatie\Permission\Models\Role::where('name', 'Profesor')->exists()) {
-                    if (!$newUser->hasRole('Profesor')) {
+                if (Role::where('name', 'Profesor')->exists()) {
+                    if (! $newUser->hasRole('Profesor')) {
                         $newUser->assignRole('Profesor');
                     }
                 }

@@ -7,8 +7,8 @@
                 </div>
 
                 <div>
-                    <h2 class="text-2xl font-bold leading-tight">SOLICITUDES Y RESERVAS</h2>
-                    <p class="text-sm text-gray-500">Reporte de reservas de espacios y porcentaje de ocupación (Docentes y Externos)</p>
+                    <h2 class="text-2xl font-bold leading-tight text-gray-900">Solicitudes y Reservas</h2>
+                    <p class="text-xs sm:text-sm text-gray-500">Gestión y consulta de reservas de espacios</p>
                 </div>
             </div>
 

@@ -6,32 +6,22 @@
                     <i class="text-2xl text-white fa-solid fa-graduation-cap"></i>
                 </div>
                 <div>
-                    <h2 class="text-2xl font-bold leading-tight text-gray-900">Cumplimiento por Escuela de la Sede</h2>
+                    <h2 class="text-2xl font-bold leading-tight text-gray-900">Cumplimiento por Escuela</h2>
                     <p class="text-xs sm:text-sm text-gray-500">
-                        Análisis comparativo de clases impartidas (efectivas) vs no registradas por escuela de la sede
+                        Resumen de cumplimiento docente por escuela
                     </p>
                 </div>
             </div>
 
-            <!-- Botones de Acción y Exportación -->
+            <!-- Botones de Exportación -->
             <div class="flex flex-wrap items-center gap-2">
-                <a href="{{ route('dashboard') }}"
-                   class="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition">
-                    <i class="fas fa-home"></i>
-                    <span>Dashboard</span>
-                </a>
-                <a href="{{ route('clases-no-realizadas.index') }}"
-                   class="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition">
-                    <i class="fas fa-calendar-check text-[#D12420]"></i>
-                    <span>Control de Clases</span>
-                </a>
                 <a href="{{ route('reportes.cumplimiento-escuelas.export', ['format' => 'excel'] + request()->all()) }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition">
+                   class="btn btn-excel gap-2 px-4 py-2.5 text-sm font-semibold">
                     <i class="fas fa-file-excel"></i>
                     <span>Exportar Excel</span>
                 </a>
                 <a href="{{ route('reportes.cumplimiento-escuelas.export', ['format' => 'pdf'] + request()->all()) }}" target="_blank"
-                   class="inline-flex items-center gap-2 px-4 py-2 bg-[#D12420] hover:bg-[#950101] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition">
+                   class="btn btn-pdf gap-2 px-4 py-2.5 text-sm font-semibold">
                     <i class="fas fa-file-pdf"></i>
                     <span>Exportar PDF</span>
                 </a>
@@ -39,7 +29,7 @@
         </div>
     </x-slot>
 
-    <div class="px-4 sm:px-6 py-6 space-y-6 max-w-7xl mx-auto">
+    <div class="space-y-6 pb-8">
         <!-- Filtros de Consulta -->
         <div class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs">
             <form method="GET" action="{{ route('reportes.cumplimiento-escuelas') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
@@ -48,7 +38,7 @@
                     <label for="periodo" class="block text-xs font-bold text-gray-700 uppercase mb-1">Semestre</label>
                     <select name="periodo" id="periodo" class="w-full text-xs sm:text-sm rounded-xl border border-gray-300 bg-white py-2 px-3 focus:border-[#D12420] focus:ring-2 focus:ring-[#D12420]/20">
                         @foreach($periodosDisponibles as $p)
-                            <option value="{{ $p }}" {{ $periodo === $p ? 'selected' : '' }}>{{ $p }}</option>
+                            <option value="{{ $p->codigo }}" {{ $periodo === $p->codigo ? 'selected' : '' }}>{{ $p->display_label }}</option>
                         @endforeach
                     </select>
                 </div>
@@ -191,15 +181,10 @@
                     </thead>
                     <tbody class="divide-y divide-gray-200 bg-white">
                         @forelse($escuelasData as $escuela)
-                            @php
-                                $pct = $escuela['pct'] ?? 0;
-                                $badgeColor = $pct >= 90 ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
-                                $barColor = $pct >= 90 ? 'bg-emerald-500' : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
-                            @endphp
                             <tr class="hover:bg-gray-50/80 transition-colors">
                                 <td class="px-5 py-4 font-bold text-gray-900">
                                     <div class="flex items-center gap-2">
-                                        <div class="w-2.5 h-2.5 rounded-full {{ $barColor }}"></div>
+                                        <div class="w-2.5 h-2.5 rounded-full {{ $escuela['bar_color'] }}"></div>
                                         <span>{{ $escuela['nombre'] }}</span>
                                     </div>
                                 </td>
@@ -211,11 +196,11 @@
                                 <td class="px-4 py-4 text-center font-extrabold text-rose-700 bg-rose-50/20">{{ $escuela['no_registradas'] }}</td>
                                 <td class="px-4 py-4 text-center">
                                     <div class="inline-flex flex-col items-center">
-                                        <span class="px-2.5 py-0.5 rounded-full text-xs font-black border {{ $badgeColor }}">
-                                            {{ $pct }}%
+                                        <span class="px-2.5 py-0.5 rounded-full text-xs font-black border {{ $escuela['badge_color'] }}">
+                                            {{ $escuela['pct'] ?? 0 }}%
                                         </span>
                                         <div class="w-16 bg-gray-200 rounded-full h-1 mt-1 overflow-hidden">
-                                            <div class="{{ $barColor }} h-1 rounded-full" style="width: {{ min(100, $pct) }}%"></div>
+                                            <div class="{{ $escuela['bar_color'] }} h-1 rounded-full" style="width: {{ min(100, $escuela['pct'] ?? 0) }}%"></div>
                                         </div>
                                     </div>
                                 </td>
@@ -289,18 +274,8 @@
                         </thead>
                         <tbody class="divide-y divide-gray-200 bg-white">
                             @foreach($clasesFiltradasDetalle as $c)
-                                @php
-                                    $est = $c['estado_bloque'] ?? $c['estado'] ?? 'Realizada';
-                                    $estColor = match($est) {
-                                        'No Registrada' => 'bg-rose-100 text-rose-800',
-                                        'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
-                                        'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
-                                        default => 'bg-indigo-100 text-indigo-800',
-                                    };
-                                    $fechaFmt = ($c['fecha'] instanceof \Carbon\Carbon) ? $c['fecha']->format('d/m/Y') : \Carbon\Carbon::parse($c['fecha'])->format('d/m/Y');
-                                @endphp
                                 <tr class="hover:bg-gray-50/80">
-                                    <td class="px-3 py-2.5 whitespace-nowrap font-medium text-gray-900">{{ $fechaFmt }}</td>
+                                    <td class="px-3 py-2.5 whitespace-nowrap font-medium text-gray-900">{{ $c['fecha_fmt'] }}</td>
                                     <td class="px-3 py-2.5 text-gray-700 font-semibold max-w-[200px] truncate" title="{{ $c['escuela'] ?? '' }}">{{ $c['escuela'] ?? 'Sin Escuela' }}</td>
                                     <td class="px-3 py-2.5 text-gray-800">
                                         <div class="font-bold">{{ $c['asignatura'] ?? 'N/A' }}</div>
@@ -310,8 +285,8 @@
                                     <td class="px-3 py-2.5 text-center font-bold text-gray-800">{{ $c['espacio'] ?? '' }}</td>
                                     <td class="px-3 py-2.5 text-center text-gray-600">{{ $c['modulo'] ?? '' }}</td>
                                     <td class="px-3 py-2.5 text-center whitespace-nowrap">
-                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $estColor }}">
-                                            {{ $est }}
+                                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold {{ $c['estado_color'] }}">
+                                            {{ $c['estado_label'] }}
                                         </span>
                                     </td>
                                 </tr>
@@ -326,7 +301,6 @@
 
     <!-- Script de Chart.js para el reporte -->
     @push('scripts')
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function () {
             const canvas = document.getElementById('chart-reporte-escuelas');

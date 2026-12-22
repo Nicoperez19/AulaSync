@@ -19,16 +19,32 @@ class FacultiesTable extends Component
     public $sortField = 'nombre_facultad';
     public $sortDirection = 'asc';
 
-    protected $updatesQueryString = ['search', 'perPage', 'sortField', 'sortDirection'];
+    protected $queryString = [
+        'search' => ['except' => ''],
+        'sortField' => ['except' => 'nombre_facultad'],
+        'sortDirection' => ['except' => 'asc'],
+    ];
+
+    public function updatingPerPage()
+    {
+        $this->resetPage();
+    }
 
     public function sortBy($field)
     {
+        // Solo se permite ordenar por columnas reales de la tabla
+        if (!in_array($field, ['id_facultad', 'nombre_facultad'], true)) {
+            return;
+        }
+
         if ($this->sortField === $field) {
             $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
         } else {
             $this->sortField = $field;
             $this->sortDirection = 'asc';
         }
+
+        $this->resetPage();
     }
 
     public function updatingSearch()
@@ -103,8 +119,11 @@ class FacultiesTable extends Component
                     }
                 });
             })
-            ->orderBy($this->sortField, $this->sortDirection)
-            ->paginate((int) $this->perPage);
+            ->orderBy(
+                in_array($this->sortField, ['id_facultad', 'nombre_facultad'], true) ? $this->sortField : 'nombre_facultad',
+                $this->sortDirection === 'desc' ? 'desc' : 'asc'
+            )
+            ->paginate(in_array((int) $this->perPage, [5, 10, 50], true) ? (int) $this->perPage : 10);
 
         return view('livewire.faculties-table', compact('facultades'));
     }

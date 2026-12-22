@@ -3,19 +3,14 @@
 namespace App\Livewire;
 
 use App\Models\Mapa;
+use App\Models\Facultad;
 use Livewire\Component;
-use Livewire\WithPagination;
 use Illuminate\Support\Facades\Storage;
 
 class MapasTable extends Component
 {
-    use WithPagination;
-
     protected $listeners = ['cerrarModal'];
     public $search = '';
-    public $sortField = 'nombre_mapa';
-    public $sortDirection = 'asc';
-    public $perPage = 10;
     public $mapaSeleccionado = null;
     public $mostrarModal = false;
     public $mapaAEliminar = null;
@@ -23,33 +18,44 @@ class MapasTable extends Component
 
     protected $queryString = [
         'search' => ['except' => ''],
-        'sortField' => ['except' => 'nombre_mapa'],
-        'sortDirection' => ['except' => 'asc'],
     ];
 
-    public function updatingSearch()
+    /**
+     * Se mantiene por compatibilidad: la lista se vuelve a consultar en cada render().
+     */
+    public function mount()
     {
-        $this->resetPage();
-    }
-
-    public function sortBy($field)
-    {
-        if ($this->sortField === $field) {
-            $this->sortDirection = $this->sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-            $this->sortField = $field;
-            $this->sortDirection = 'asc';
-        }
+        // Nada que precargar: render() consulta los mapas con el filtro vigente.
     }
 
     public function render()
     {
+        $searchTerm = trim($this->search);
+
         $mapas = Mapa::with('piso')
-            ->when($this->search, function ($query) {
-                $query->where('nombre_mapa', 'like', '%' . $this->search . '%');
+            ->when($searchTerm !== '', function ($query) use ($searchTerm) {
+                // Las facultades viven en la base central: se resuelven sus IDs aparte
+                $facultadIds = Facultad::where('nombre_facultad', 'like', '%' . $searchTerm . '%')
+                    ->pluck('id_facultad')
+                    ->all();
+
+                $query->where(function ($q) use ($searchTerm, $facultadIds) {
+                    $q->where('nombre_mapa', 'like', '%' . $searchTerm . '%')
+                      ->orWhere('id_mapa', 'like', '%' . $searchTerm . '%')
+                      ->orWhereHas('piso', function ($pq) use ($searchTerm, $facultadIds) {
+                          $pq->where(function ($sub) use ($searchTerm, $facultadIds) {
+                              $sub->where('numero_piso', 'like', '%' . $searchTerm . '%')
+                                  ->orWhere('nombre_piso', 'like', '%' . $searchTerm . '%');
+
+                              if (!empty($facultadIds)) {
+                                  $sub->orWhereIn('id_facultad', $facultadIds);
+                              }
+                          });
+                      });
+                });
             })
-            ->orderBy($this->sortField, $this->sortDirection)
-            ->paginate($this->perPage);
+            ->orderBy('nombre_mapa')
+            ->get();
 
         return view('livewire.mapas-table', compact('mapas'));
     }
@@ -57,7 +63,7 @@ class MapasTable extends Component
     public function eliminar($id)
     {
         Mapa::findOrFail($id)->delete();
-        $this->resetPage();
+        $this->mount(); // refrescar la lista
     }
 
     /**
@@ -90,7 +96,7 @@ class MapasTable extends Component
 
             $this->mostrarModalEliminar = false;
             $this->mapaAEliminar = null;
-            $this->resetPage();
+            $this->mount();
             $this->dispatch('notify', ['type' => 'success', 'message' => 'Mapa eliminado correctamente']);
         } catch (\Exception $e) {
             $this->dispatch('notify', ['type' => 'error', 'message' => $e->getMessage()]);
@@ -109,6 +115,7 @@ class MapasTable extends Component
             $this->mapaSeleccionado = Mapa::with(['piso.facultad'])->findOrFail($id);
             $this->mostrarModal = true;
         } catch (\Exception $e) {
+            // En caso de error, mostrar un mensaje o manejar la excepción
             $this->mapaSeleccionado = null;
             $this->mostrarModal = false;
         }
@@ -118,7 +125,7 @@ class MapasTable extends Component
     {
         $this->mostrarModal = false;
         $this->mapaSeleccionado = null;
-        $this->dispatch('modalClosed');
+    $this->dispatch('modalClosed');
     }
 
     public function limpiarEstado()

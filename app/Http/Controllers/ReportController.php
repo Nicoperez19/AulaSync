@@ -3058,6 +3058,32 @@ class ReportController extends Controller
             return $b['total'] <=> $a['total'];
         });
 
+        foreach ($escuelasData as &$esc) {
+            $pct = $esc['pct'] ?? 0;
+            $esc['badge_color'] = $pct >= 90
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
+            $esc['bar_color'] = $pct >= 90
+                ? 'bg-emerald-500'
+                : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
+        }
+        unset($esc);
+
+        $clasesFiltradasDetalle = $clasesFiltradasDetalle->map(function ($c) {
+            $est = $c['estado_bloque'] ?? $c['estado'] ?? 'Realizada';
+            $c['estado_label'] = $est;
+            $c['estado_color'] = match ($est) {
+                'No Registrada' => 'bg-rose-100 text-rose-800',
+                'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
+                'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
+                default => 'bg-indigo-100 text-indigo-800',
+            };
+            $c['fecha_fmt'] = ($c['fecha'] instanceof Carbon)
+                ? $c['fecha']->format('d/m/Y')
+                : Carbon::parse($c['fecha'])->format('d/m/Y');
+            return $c;
+        });
+
         $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
         $escuelasDisponibles = array_keys($escuelasData);
         sort($escuelasDisponibles);
