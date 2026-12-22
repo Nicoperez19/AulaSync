@@ -43,7 +43,7 @@
     <div class="p-4 sm:p-5 space-y-4 bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-dark-eval-1 dark:border-gray-700">
 
         {{-- Fila 1: Estado (Todas / Sin leer / Leídas) + Acciones masivas --}}
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-gray-200 dark:border-gray-700">
             <div class="inline-flex p-1 bg-slate-100 rounded-xl dark:bg-dark-eval-3" role="group" aria-label="Filtrar por estado">
                 @foreach (['' => 'Todas', 'no_leidas' => 'Sin leer', 'leidas' => 'Leídas'] as $valor => $texto)
                     <button type="button" wire:click="$set('estado', '{{ $valor }}')" wire:key="estado-{{ $valor ?: 'todas' }}"
