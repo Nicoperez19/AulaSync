@@ -132,6 +132,11 @@ function updateCarouselState(container, current, total) {
         slides.style.transform = `translateX(-${current * 100}%)`;
     }
 
+    const pageEl = document.getElementById('carousel-page-label');
+    if (pageEl) {
+        pageEl.textContent = String(current + 1);
+    }
+
     for (let i = 0; i < total; i++) {
         const ind = document.getElementById(`indicator-${i}`);
         if (ind) {
