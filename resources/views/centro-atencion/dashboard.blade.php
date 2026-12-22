@@ -11,21 +11,21 @@
                 </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2.5">
-                <span class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-semibold text-gray-700 shadow-2xs">
+            <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                <span class="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 shadow-2xs">
                     <i class="fa-regular fa-calendar text-gray-400"></i>
                     <span>{{ $periodoActualLabel }} (18 sem.)</span>
                 </span>
 
                 @if($canFilterSede)
-                    <form method="GET" action="{{ route('soporte.dashboard') }}" class="inline-flex items-center">
+                    <form method="GET" action="{{ route('soporte.dashboard') }}" class="inline-flex flex-1 sm:flex-initial items-center">
                         @if($ticketFilter !== 'todos')
                             <input type="hidden" name="ticket_filter" value="{{ $ticketFilter }}">
                         @endif
-                        <div class="relative">
+                        <div class="relative w-full sm:w-auto">
                             <i class="fa-solid fa-location-dot pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-400"></i>
                             <select id="id_sede" name="id_sede" x-on:change="$el.form.requestSubmit()"
-                                class="rounded-xl border-gray-200 bg-white py-2 pl-8 pr-8 text-xs font-semibold text-gray-700 shadow-2xs focus:border-[#D12420] focus:ring-[#D12420]">
+                                class="w-full sm:w-auto rounded-xl border-gray-200 bg-white py-2 pl-8 pr-8 text-xs font-semibold text-gray-700 shadow-2xs focus:border-[#D12420] focus:ring-[#D12420]">
                                 <option value="">Todas las sedes</option>
                                 @foreach($sedes as $sede)
                                     <option value="{{ $sede->id_sede }}" @selected((string) request('id_sede') === (string) $sede->id_sede)>{{ $sede->nombre_sede }}</option>
@@ -36,7 +36,7 @@
                 @endif
 
                 <a href="{{ route('soporte.index') }}"
-                   class="inline-flex items-center justify-center gap-2 rounded-xl bg-[#D12420] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#950101]">
+                   class="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#D12420] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#950101]">
                     <i class="fas fa-ticket-alt" aria-hidden="true"></i>
                     <span>Ver todos los tickets</span>
                 </a>
@@ -151,10 +151,10 @@
                     <p class="mt-0.5 text-xs text-gray-500">Ordenados por prioridad y antigüedad.</p>
                 </div>
 
-                <div class="inline-flex items-center rounded-xl bg-gray-100 p-1" role="group" aria-label="Filtrar tickets por atender">
+                <div class="inline-flex flex-wrap items-center gap-1 rounded-xl bg-gray-100 p-1 w-full sm:w-auto" role="group" aria-label="Filtrar tickets por atender">
                     @foreach(['todos' => 'Todos', 'alta' => 'Alta', 'abiertos' => 'Abiertos', 'en_proceso' => 'En proceso'] as $key => $label)
                         <a href="{{ route('soporte.dashboard', array_filter(['id_sede' => $selectedSedeId, 'ticket_filter' => $key === 'todos' ? null : $key])) }}"
-                           class="rounded-lg px-3 py-1 text-xs font-semibold transition {{ $ticketFilter === $key ? 'bg-[#D12420] text-white shadow-2xs' : 'text-gray-600 hover:text-gray-900' }}">
+                           class="flex-1 sm:flex-initial text-center rounded-lg px-3 py-1 text-xs font-semibold transition {{ $ticketFilter === $key ? 'bg-[#D12420] text-white shadow-2xs' : 'text-gray-600 hover:text-gray-900' }}">
                             {{ $label }}
                         </a>
                     @endforeach
@@ -164,7 +164,51 @@
             @if($tickets->isEmpty())
                 <div class="py-12 text-center text-sm text-gray-500">No hay tickets pendientes con este filtro.</div>
             @else
-                <div class="overflow-x-auto">
+                {{-- Vista móvil / tablet (< md): tarjetas apiladas --}}
+                <div class="divide-y divide-gray-100 md:hidden">
+                    @foreach($tickets as $ticket)
+                        @php
+                            $pc = $ticket->priorityColor();
+                            $sc = $ticket->statusColor();
+                            $sedeNombre = $sedes->firstWhere('id_sede', $ticket->id_sede)?->nombre_sede ?? 'Sin sede';
+                        @endphp
+                        <div class="p-4 space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <span class="font-mono text-xs text-gray-400">#TK-{{ $ticket->id }}</span>
+                                    <h4 class="font-semibold text-gray-800 text-sm leading-snug">{{ $ticket->title }}</h4>
+                                    <p class="text-xs text-gray-400 mt-0.5">{{ $ticket->user?->name ?? 'Usuario' }} · {{ $sedeNombre }}</p>
+                                </div>
+                                @if($ticket->isOpen())
+                                    <a href="{{ route('soporte.show', $ticket) }}"
+                                       class="shrink-0 inline-flex items-center rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#D12420] hover:bg-red-50">
+                                        Atender
+                                    </a>
+                                @else
+                                    <a href="{{ route('soporte.show', $ticket) }}"
+                                       class="shrink-0 inline-flex items-center rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-100">
+                                        Ver
+                                    </a>
+                                @endif
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 text-xs">
+                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold
+                                    {{ $pc === 'red' ? 'bg-red-50 text-[#D12420]' : ($pc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600') }}">
+                                    {{ $ticket->priorityLabel() }}
+                                </span>
+                                <span class="inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold
+                                    {{ $sc === 'blue' ? 'bg-blue-50 text-blue-700' : ($sc === 'yellow' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700') }}">
+                                    {{ $ticket->statusLabel() }}
+                                </span>
+                                <span class="text-gray-400">{{ $ticket->categoryLabel() }}</span>
+                                <span class="ml-auto text-gray-500 font-medium">{{ $ticket->created_at->locale('es')->diffForHumans(null, true) }}</span>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                {{-- Vista escritorio (>= md): tabla --}}
+                <div class="hidden md:block overflow-x-auto">
                     <table class="w-full text-sm">
                         <thead class="border-b border-gray-100 bg-gray-50/70">
                             <tr>
@@ -248,7 +292,7 @@
                         <h3 class="text-base font-bold text-gray-900">Efectividad de cierre</h3>
                         <p class="mt-0.5 text-xs text-gray-500">{{ $ingresados18w }} ingresados · {{ $cerrados18w }} cerrados · 18 semanas</p>
                     </div>
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
                         <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs">
                             <button type="button" @click="modoEfectividad = 'semanas'; window.actualizarEfectividadChart('semanas')"
                                 :class="modoEfectividad === 'semanas' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'"
@@ -257,13 +301,13 @@
                                 :class="modoEfectividad === 'meses' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-500'"
                                 class="rounded-md px-2.5 py-1 font-semibold transition">Por mes</button>
                         </div>
-                        <div class="hidden sm:flex items-center gap-3 text-xs text-gray-500">
+                        <div class="flex items-center gap-3 text-xs text-gray-500">
                             <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-xs bg-slate-400"></span>Ingresados</span>
                             <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>Cerrados</span>
                         </div>
                     </div>
                 </div>
-                <div class="h-52">
+                <div class="h-48 sm:h-52">
                     <canvas id="efectividadCierreChart"></canvas>
                 </div>
             </section>
