@@ -151,7 +151,7 @@
                                     </td>
                                     <td class="px-4 py-3 text-center text-xs text-gray-400">{{ $ticket->created_at->diffForHumans() }}</td>
                                     <td class="px-4 py-3 text-center">
-                                        <a href="{{ route('soporte.show', $ticket) }}"
+                                        <a href="{{ route('soporte.contactar.show', $ticket) }}"
                                            class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-green-700 bg-green-50 rounded-lg hover:bg-green-100 transition-colors">
                                             <i class="fas fa-eye"></i> Ver estado
                                         </a>

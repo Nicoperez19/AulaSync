@@ -629,6 +629,21 @@ class SupportTicketController extends Controller
     }
 
     /**
+     * Vista de conversación del ticket para el usuario que contactó a soporte.
+     */
+    public function contactarShow(SupportTicket $ticket)
+    {
+        $user = Auth::user();
+        if ($ticket->user_id !== $user->run && ! $this->canManageTicket($user, $ticket)) {
+            abort(403, 'No tienes permiso para ver este ticket.');
+        }
+
+        $ticket->load(['user', 'assignedTo', 'replies.user']);
+
+        return view('centro-atencion.contactar-show', compact('ticket'));
+    }
+
+    /**
      * Formulario para crear nuevo ticket.
      */
     public function create()
@@ -683,7 +698,7 @@ class SupportTicketController extends Controller
         }
 
         return redirect()
-            ->route('soporte.show', $ticket)
+            ->route('soporte.contactar.show', $ticket)
             ->with('success', 'Ticket creado correctamente. Un técnico lo atenderá a la brevedad.');
     }
 
