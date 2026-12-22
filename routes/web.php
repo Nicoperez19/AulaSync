@@ -141,7 +141,8 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
         ->name('reportes.export');
     Route::redirect('/', '/soporte/tickets');
     Route::get('/tickets', [SupportTicketController::class, 'index'])->name('index');
-    Route::get('/nuevo', [SupportTicketController::class, 'create'])->name('create');
+    Route::get('/nuevo-ticket', [SupportTicketController::class, 'create'])->name('create');
+    Route::redirect('/nuevo', '/soporte/nuevo-ticket');
     Route::post('/', [SupportTicketController::class, 'store'])->name('store');
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
     Route::post('/{ticket}/responder', [SupportTicketController::class, 'reply'])->name('reply');

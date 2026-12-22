@@ -634,7 +634,8 @@ class SupportTicketController extends Controller
      */
     public function create()
     {
-        return view('centro-atencion.create');
+        $categories = \App\Models\SupportTicket::CATEGORIES;
+        return view('centro-atencion.create', compact('categories'));
     }
 
     /**
@@ -646,12 +647,10 @@ class SupportTicketController extends Controller
             'title'       => 'required|string|max:200',
             'description' => 'required|string|max:5000',
             'category'    => ['required', Rule::in(array_keys(SupportTicket::CATEGORIES))],
-            'priority'    => 'required|in:low,medium,high',
         ], [
             'title.required'       => 'El título es obligatorio.',
             'description.required' => 'La descripción es obligatoria.',
             'category.required'    => 'Selecciona el tipo de problema.',
-            'priority.required'    => 'Selecciona una prioridad.',
         ]);
 
         $user   = Auth::user();
@@ -661,7 +660,7 @@ class SupportTicketController extends Controller
             'title'       => $validated['title'],
             'description' => $validated['description'],
             'category'    => $validated['category'],
-            'priority'    => $validated['priority'],
+            'priority'    => 'medium',
             'status'      => 'open',
         ]);
 
