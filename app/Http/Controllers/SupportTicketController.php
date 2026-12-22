@@ -630,26 +630,18 @@ class SupportTicketController extends Controller
     }
 
     /**
-     * Formulario para crear nuevo ticket (solo usuarios sin perfil de soporte).
+     * Formulario para crear nuevo ticket.
      */
     public function create()
     {
-        if ($this->isStaff(Auth::user())) {
-            return redirect()->route('soporte.index')
-                ->with('error', 'La creación de tickets está habilitada solo para usuarios sin perfil de soporte.');
-        }
-
         return view('centro-atencion.create');
     }
 
     /**
-     * Guardar nuevo ticket (solo usuarios sin perfil de soporte).
+     * Guardar nuevo ticket.
      */
     public function store(Request $request)
     {
-        if ($this->isStaff(Auth::user())) {
-            abort(403, 'Los perfiles de soporte no pueden generar nuevos tickets.');
-        }
         $validated = $request->validate([
             'title'       => 'required|string|max:200',
             'description' => 'required|string|max:5000',
