@@ -7,7 +7,6 @@
                 </div>
                 <div class="min-w-0">
                     <h2 class="text-2xl font-bold leading-tight text-gray-800">Ticket #{{ $ticket->id }}</h2>
-                    <p class="text-sm text-gray-500 truncate">{{ $ticket->title }}</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5 shrink-0">
