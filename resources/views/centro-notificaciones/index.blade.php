@@ -7,14 +7,12 @@
                 </div>
                 <div>
                     <h2 class="text-2xl font-bold leading-tight">Centro de Notificaciones</h2>
-                    <p class="text-sm text-gray-500">Historial completo de avisos: clases no realizadas, reagendamientos y respuestas de Soporte</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
-                <a href="{{ route('dashboard') }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 text-sm font-semibold rounded-xl shadow-xs transition-colors duration-150">
+                <x-button variant="back" href="{{ route('dashboard') }}" class="gap-2">
                     Volver
-                </a>
+                </x-button>
             </div>
         </div>
     </x-slot>
