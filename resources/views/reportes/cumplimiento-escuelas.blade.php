@@ -13,25 +13,15 @@
                 </div>
             </div>
 
-            <!-- Botones de Acción y Exportación -->
+            <!-- Botones de Exportación -->
             <div class="flex flex-wrap items-center gap-2">
-                <a href="{{ route('dashboard') }}"
-                   class="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition">
-                    <i class="fas fa-home"></i>
-                    <span>Dashboard</span>
-                </a>
-                <a href="{{ route('clases-no-realizadas.index') }}"
-                   class="inline-flex items-center gap-2 px-3.5 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-xs sm:text-sm font-semibold rounded-xl shadow-xs transition">
-                    <i class="fas fa-calendar-check text-[#D12420]"></i>
-                    <span>Control de Clases</span>
-                </a>
                 <a href="{{ route('reportes.cumplimiento-escuelas.export', ['format' => 'excel'] + request()->all()) }}"
-                   class="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition">
+                   class="btn btn-excel gap-2 px-4 py-2.5 text-sm font-semibold">
                     <i class="fas fa-file-excel"></i>
                     <span>Exportar Excel</span>
                 </a>
                 <a href="{{ route('reportes.cumplimiento-escuelas.export', ['format' => 'pdf'] + request()->all()) }}" target="_blank"
-                   class="inline-flex items-center gap-2 px-4 py-2 bg-[#D12420] hover:bg-[#950101] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition">
+                   class="btn btn-pdf gap-2 px-4 py-2.5 text-sm font-semibold">
                     <i class="fas fa-file-pdf"></i>
                     <span>Exportar PDF</span>
                 </a>
@@ -39,7 +29,7 @@
         </div>
     </x-slot>
 
-    <div class="px-4 sm:px-6 py-6 space-y-6 max-w-7xl mx-auto">
+    <div class="space-y-6 pb-8">
         <!-- Filtros de Consulta -->
         <div class="bg-white p-4 sm:p-5 rounded-2xl border border-gray-200 shadow-xs">
             <form method="GET" action="{{ route('reportes.cumplimiento-escuelas') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
