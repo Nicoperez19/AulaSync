@@ -37,46 +37,15 @@
                   focus:ring-2 focus:ring-[#D2091E]/40 focus:border-[#D2091E] dark:bg-dark-eval-2 dark:text-gray-100 dark:border-gray-600';
 @endphp
 
-<div class="w-full max-w-6xl pb-10 mx-auto space-y-5">
+<div class="w-full pb-10 space-y-5">
 
-    {{-- ═════════════ HERO ═════════════ --}}
-    <div class="relative p-6 overflow-hidden text-white shadow-xl rounded-2xl bg-gradient-to-r from-[#D2091E] via-[#B30719] to-[#7A0310] sm:p-7">
-        <div class="absolute rounded-full pointer-events-none -right-10 -top-16 w-60 h-60 bg-white/10"></div>
-        <div class="absolute rounded-full pointer-events-none right-24 -bottom-20 w-52 h-52 bg-white/5"></div>
-
-        <div class="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex items-center gap-4">
-                <div class="relative flex items-center justify-center w-16 h-16 text-3xl rounded-2xl bg-white/20 ring-1 ring-white/40 backdrop-blur">
-                    <i class="fa-solid fa-bell {{ $sinLeer > 0 ? 'animate-[wiggle_1.2s_ease-in-out_infinite]' : '' }}"></i>
-                    @if ($sinLeer > 0)
-                        <span class="absolute flex w-4 h-4 -right-1 -top-1">
-                            <span class="absolute inline-flex w-full h-full bg-yellow-300 rounded-full opacity-75 animate-ping"></span>
-                            <span class="relative inline-flex w-4 h-4 bg-yellow-300 border-2 border-[#B30719] rounded-full"></span>
-                        </span>
-                    @endif
-                </div>
-
-                <div>
-                    <h2 class="text-2xl font-extrabold tracking-tight sm:text-3xl">Centro de Notificaciones</h2>
-                    <p class="mt-1 text-sm text-white/85">
-                        Historial completo de avisos: clases no realizadas, reagendamientos y respuestas de Soporte
-                    </p>
-                    @if ($sedeNombre)
-                        <span class="inline-flex items-center gap-2 px-3 py-1 mt-3 text-xs font-semibold rounded-full bg-white/20 ring-1 ring-white/30">
-                            <i class="fa-solid fa-building"></i> Sede {{ $sedeNombre }}
-                        </span>
-                    @endif
-                </div>
-            </div>
-
-            <div class="flex items-center gap-3 px-5 py-3 rounded-xl bg-white/15 ring-1 ring-white/30 backdrop-blur sm:flex-col sm:gap-0 sm:text-center">
-                <span class="text-4xl font-black leading-none">{{ $sinLeer }}</span>
-                <span class="text-xs font-semibold tracking-wide uppercase text-white/85">
-                    sin leer
-                </span>
-            </div>
+    @if ($sedeNombre)
+        <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-2 px-3 py-1 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-full dark:bg-dark-eval-2 dark:text-gray-200 dark:border-gray-700">
+                <i class="fa-solid fa-building text-[#D12420]"></i> Sede {{ $sedeNombre }}
+            </span>
         </div>
-    </div>
+    @endif
 
     {{-- ═════════════ TARJETAS DE RESUMEN ═════════════ --}}
     <div class="grid gap-4 md:grid-cols-3">
