@@ -6,9 +6,9 @@
                     <i class="text-2xl text-white fa-solid fa-graduation-cap"></i>
                 </div>
                 <div>
-                    <h2 class="text-2xl font-bold leading-tight text-gray-900">Cumplimiento por Escuela de la Sede</h2>
+                    <h2 class="text-2xl font-bold leading-tight text-gray-900">Cumplimiento por Escuela</h2>
                     <p class="text-xs sm:text-sm text-gray-500">
-                        Análisis comparativo de clases impartidas (efectivas) vs no registradas por escuela de la sede
+                        Análisis comparativo de clases impartidas (efectivas) vs no registradas por escuela
                     </p>
                 </div>
             </div>
