@@ -124,6 +124,9 @@ Route::middleware(['auth', 'tenant.init', 'role_or_permission:Administrador|Supe
     Route::redirect('/notificaciones', '/centro-notificaciones');
 });
 
+// Contactar Soporte (vista para usuarios sin perfil de soporte)
+Route::middleware(['auth', 'tenant.init'])->get('/contactar-soporte', [SupportTicketController::class, 'contactar'])->name('soporte.contactar');
+
 // Soporte Técnico (sistema de tickets)
 Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')->group(function () {
     Route::get('/dashboard', [SupportTicketController::class, 'dashboard'])

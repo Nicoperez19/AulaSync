@@ -566,6 +566,70 @@ class SupportTicketController extends Controller
     }
 
     /**
+     * Vista de Contactar Soporte (solicitudes propias del usuario).
+     */
+    public function contactar(Request $request)
+    {
+        $user = Auth::user();
+        $isTecnico = $this->isStaff($user);
+
+        $query = SupportTicket::with(['assignedTo', 'replies.user'])
+            ->where('user_id', $user->run)
+            ->orderByRaw("FIELD(status, 'open', 'in_progress', 'closed')")
+            ->orderByDesc('created_at');
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+        if ($request->filled('priority')) {
+            $query->where('priority', $request->priority);
+        }
+        if ($request->filled('search')) {
+            $s = $request->search;
+            $query->where(function ($q) use ($s) {
+                $q->where('title', 'like', "%{$s}%")
+                  ->orWhere('description', 'like', "%{$s}%");
+            });
+        }
+
+        $tickets = $query->paginate(15)->withQueryString();
+
+        $baseStats = SupportTicket::where('user_id', $user->run);
+        $stats = [
+            'open'        => (clone $baseStats)->where('status', 'open')->count(),
+            'in_progress' => (clone $baseStats)->where('status', 'in_progress')->count(),
+            'closed'      => (clone $baseStats)->where('status', 'closed')->count(),
+        ];
+        $chartTotal = $stats['open'] + $stats['in_progress'] + $stats['closed'];
+        $maxValue = max($stats['open'], $stats['in_progress'], $stats['closed']);
+        $statusRows = [
+            [
+                'label' => 'Abiertas',
+                'value' => $stats['open'],
+                'color' => '#7AA2D8',
+                'percent' => $chartTotal ? round(($stats['open'] / $chartTotal) * 100) : 0,
+                'height' => $maxValue ? round(($stats['open'] / $maxValue) * 78) : 0,
+            ],
+            [
+                'label' => 'En proceso',
+                'value' => $stats['in_progress'],
+                'color' => '#E2B95B',
+                'percent' => $chartTotal ? round(($stats['in_progress'] / $chartTotal) * 100) : 0,
+                'height' => $maxValue ? round(($stats['in_progress'] / $maxValue) * 78) : 0,
+            ],
+            [
+                'label' => 'Cerradas',
+                'value' => $stats['closed'],
+                'color' => '#78B69A',
+                'percent' => $chartTotal ? round(($stats['closed'] / $chartTotal) * 100) : 0,
+                'height' => $maxValue ? round(($stats['closed'] / $maxValue) * 78) : 0,
+            ],
+        ];
+
+        return view('centro-atencion.contactar', compact('tickets', 'stats', 'chartTotal', 'statusRows', 'isTecnico'));
+    }
+
+    /**
      * Formulario para crear nuevo ticket (solo usuarios sin perfil de soporte).
      */
     public function create()

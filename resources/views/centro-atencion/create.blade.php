@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <div class="flex items-center gap-3">
-            <a href="{{ route('soporte.index') }}"
+            <a href="{{ route('soporte.contactar') }}"
                class="flex items-center justify-center w-8 h-8 bg-white rounded-lg shadow-sm border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
                 <i class="fas fa-arrow-left text-sm"></i>
             </a>
@@ -108,7 +108,7 @@
                             class="px-6 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
                         <i class="fas fa-paper-plane mr-2"></i> Enviar Ticket
                     </button>
-                    <a href="{{ route('soporte.index') }}"
+                    <a href="{{ route('soporte.contactar') }}"
                        class="px-4 py-2.5 text-sm font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors">
                         Cancelar
                     </a>
