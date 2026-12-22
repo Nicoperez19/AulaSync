@@ -37,9 +37,6 @@
         </x-sidebar.link>
     @endauth
 
-    <!-- Monitoreo de Espacios - Todos los roles -->
-    @can('monitoreo de espacios')
-
     <!-- Monitoreo de Espacios - Todos los roles autorizados -->
     @if(auth()->user()->can('monitoreo de espacios') || auth()->user()->hasRole('Director'))
 
