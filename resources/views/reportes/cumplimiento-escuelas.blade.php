@@ -8,7 +8,7 @@
                 <div>
                     <h2 class="text-2xl font-bold leading-tight text-gray-900">Cumplimiento por Escuela</h2>
                     <p class="text-xs sm:text-sm text-gray-500">
-                        Análisis comparativo de clases impartidas (efectivas) vs no registradas por escuela
+                        Resumen de cumplimiento docente por escuela
                     </p>
                 </div>
             </div>
