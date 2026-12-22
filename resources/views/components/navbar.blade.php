@@ -6,7 +6,7 @@
         <button type="button" 
             aria-label="Alternar menú lateral" 
             title="Alternar menú lateral"
-            class="inline-flex items-center justify-center p-2 text-white bg-white/15 hover:bg-white/25 active:bg-white/30 rounded-xl focus:outline-none transition-all duration-150"
+            class="inline-flex items-center justify-center p-2 text-white bg-transparent rounded-xl focus:outline-none"
             x-on:click="isSidebarOpen = !isSidebarOpen">
             <x-icons.menu-fold-right x-show="!isSidebarOpen" aria-hidden="true" class="w-5 h-5" />
             <x-icons.menu-fold-left x-show="isSidebarOpen" aria-hidden="true" class="w-5 h-5" />
