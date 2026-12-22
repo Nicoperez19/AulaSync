@@ -36,7 +36,6 @@
         <section class="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5" aria-label="Gráfico de columnas de solicitudes por estado">
             <div class="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <p class="text-xs font-semibold uppercase tracking-wider text-gray-500">Estado actual</p>
                     <h3 class="mt-1 text-lg font-bold text-gray-800">Estado de tickets</h3>
                     <p class="mt-1 text-sm text-gray-500">Distribución de tus solicitudes de soporte</p>
                 </div>

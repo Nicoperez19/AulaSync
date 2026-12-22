@@ -8,8 +8,8 @@
             title="Alternar menú lateral"
             class="inline-flex items-center justify-center p-2 text-white bg-transparent rounded-xl focus:outline-none"
             x-on:click="isSidebarOpen = !isSidebarOpen">
-            <x-icons.menu-fold-right x-show="!isSidebarOpen" aria-hidden="true" class="w-5 h-5" />
-            <x-icons.menu-fold-left x-show="isSidebarOpen" aria-hidden="true" class="w-5 h-5" />
+            <x-icons.menu-fold-right x-show="!isSidebarOpen" aria-hidden="true" class="w-6 h-6" />
+            <x-icons.menu-fold-left x-show="isSidebarOpen" aria-hidden="true" class="w-6 h-6" />
         </button>
 
         <!-- Logo -->
