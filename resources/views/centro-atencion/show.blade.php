@@ -189,25 +189,14 @@
             <div class="space-y-5">
 
                 {{-- Card 1: Acciones de soporte --}}
-                @if($isTecnico || (!$ticket->isClosed() && $ticket->user_id === Auth::id()))
+                @if($isTecnico)
                     <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm space-y-4">
                         <h3 class="flex items-center gap-2 border-b border-gray-100 pb-3 text-sm font-bold text-gray-800">
                             <i class="fas fa-screwdriver-wrench text-[#D12420]"></i>
                             <span>Acciones de soporte</span>
                         </h3>
 
-                        @if(!$ticket->isClosed() && ($ticket->user_id === Auth::id() || $isTecnico))
-                            <form method="POST" action="{{ route('soporte.close', $ticket) }}">
-                                @csrf
-                                <button type="submit"
-                                        class="w-full px-4 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors">
-                                    <i class="fas fa-check mr-1.5"></i> Marcar como resuelto
-                                </button>
-                            </form>
-                        @endif
-
-                        @if($isTecnico)
-                            <form method="POST" action="{{ route('soporte.actions', $ticket) }}" class="space-y-4">
+                        <form method="POST" action="{{ route('soporte.actions', $ticket) }}" class="space-y-4">
                                 @csrf
                                 @method('PATCH')
 
@@ -239,7 +228,6 @@
                                     Guardar cambios
                                 </button>
                             </form>
-                        @endif
                     </section>
                 @endif
 
