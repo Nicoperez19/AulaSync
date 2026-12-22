@@ -6,8 +6,7 @@
                     <i class="fas fa-headset text-xl" aria-hidden="true"></i>
                 </span>
                 <div>
-                    <p class="text-xs font-semibold uppercase tracking-wider text-light-cloud-blue">Centro de atención</p>
-                    <h2 class="text-2xl font-bold text-gray-800">Dashboard de Soporte</h2>
+                    <h2 class="text-2xl font-bold text-gray-800">Centro de Atención</h2>
                     <p class="mt-0.5 text-sm text-gray-500">Resumen y seguimiento de solicitudes de soporte.</p>
                 </div>
             </div>

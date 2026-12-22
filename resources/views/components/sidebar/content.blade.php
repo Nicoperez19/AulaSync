@@ -30,7 +30,7 @@
     @endif
 
     @auth
-        <x-sidebar.link title="Dashboard Soporte" href="{{ route('soporte.dashboard') }}" :isActive="request()->routeIs('soporte.dashboard')">
+        <x-sidebar.link title="Centro de Atención" href="{{ route('soporte.dashboard') }}" :isActive="request()->routeIs('soporte.dashboard')">
             <x-slot name="icon">
                 <x-icons.dashboard class="flex-shrink-0 w-6 h-6" aria-hidden="true" />
             </x-slot>

@@ -322,7 +322,7 @@ class SupportTicketController extends Controller
             ->orderByRaw("FIELD(status, 'open', 'in_progress', 'closed')")
             ->orderByDesc('support_tickets.created_at')->limit(8)->get();
 
-        return view('soporte.dashboard', array_merge($reportData, compact('stats', 'tickets', 'isStaff')));
+        return view('centro-atencion.dashboard', array_merge($reportData, compact('stats', 'tickets', 'isStaff')));
     }
 
     /** Informe detallado de gestión de soporte. */
@@ -332,7 +332,7 @@ class SupportTicketController extends Controller
         $data['tickets'] = $data['reportTickets']->paginate(25)->withQueryString();
         unset($data['reportTickets']);
 
-        return view('soporte.reportes', $data);
+        return view('centro-atencion.reportes', $data);
     }
 
     /** Descarga el informe de soporte en Excel o PDF. */
@@ -382,7 +382,7 @@ class SupportTicketController extends Controller
 
         $tickets = $data['reportTickets']->get();
         unset($data['reportTickets']);
-        $pdf = Pdf::loadView('soporte.reportes-pdf', [
+        $pdf = Pdf::loadView('centro-atencion.reportes-pdf', [
             ...$data,
             'tickets' => $tickets,
             'periodo' => $data['fechaInicio']->format('d/m/Y') . ' al ' . $data['fechaFin']->format('d/m/Y'),
@@ -467,7 +467,7 @@ class SupportTicketController extends Controller
                 ? Sede::where('id_sede', $user->id_sede)->get()
                 : collect());
 
-        return view('soporte.index', compact('tickets', 'isTecnico', 'isGlobalAdmin', 'stats', 'sedes'));
+        return view('centro-atencion.index', compact('tickets', 'isTecnico', 'isGlobalAdmin', 'stats', 'sedes'));
     }
 
     /**
@@ -475,7 +475,7 @@ class SupportTicketController extends Controller
      */
     public function create()
     {
-        return view('soporte.create');
+        return view('centro-atencion.create');
     }
 
     /**
@@ -539,7 +539,7 @@ class SupportTicketController extends Controller
             $tecnicos = $tecnicoQuery->get();
         }
 
-        return view('soporte.show', compact('ticket', 'isTecnico', 'tecnicos'));
+        return view('centro-atencion.show', compact('ticket', 'isTecnico', 'tecnicos'));
     }
 
     // ─────────────────────────────────────────────────────────────────────────
