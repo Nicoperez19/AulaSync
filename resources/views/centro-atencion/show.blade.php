@@ -6,22 +6,8 @@
                     <i class="text-2xl text-white fas fa-ticket-alt" aria-hidden="true"></i>
                 </div>
                 <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-2 mb-0.5">
-                        <span class="font-mono text-xs text-gray-400">#{{ $ticket->id }}</span>
-                        @php $sc = $ticket->statusColor(); @endphp
-                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-                            {{ $sc === 'blue' ? 'bg-blue-100 text-blue-700' : ($sc === 'yellow' ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700') }}">
-                            <span class="w-1.5 h-1.5 rounded-full {{ $sc === 'blue' ? 'bg-blue-500' : ($sc === 'yellow' ? 'bg-yellow-500' : 'bg-green-500') }}"></span>
-                            {{ $ticket->statusLabel() }}
-                        </span>
-                        @php $pc = $ticket->priorityColor(); @endphp
-                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
-                            {{ $pc === 'red' ? 'bg-red-100 text-red-700' : ($pc === 'yellow' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600') }}">
-                            {{ $ticket->priorityLabel() }}
-                        </span>
-                        <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{{ $ticket->categoryLabel() }}</span>
-                    </div>
-                    <h2 class="text-2xl font-bold leading-tight text-gray-800 truncate">{{ $ticket->title }}</h2>
+                    <h2 class="text-2xl font-bold leading-tight text-gray-800">Ticket #{{ $ticket->id }}</h2>
+                    <p class="text-sm text-gray-500 truncate">{{ $ticket->title }}</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2.5 shrink-0">
