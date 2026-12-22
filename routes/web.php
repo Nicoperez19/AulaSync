@@ -153,6 +153,9 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
     Route::patch('/{ticket}/asignar', [SupportTicketController::class, 'assign'])
         ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
         ->name('assign');
+    Route::patch('/{ticket}/acciones', [SupportTicketController::class, 'updateActions'])
+        ->middleware('role:Soporte|Técnico|Administrador|Supervisor|Super Admin')
+        ->name('actions');
     Route::post('/{ticket}/cerrar', [SupportTicketController::class, 'close'])->name('close');
     Route::post('/{ticket}/reabrir', [SupportTicketController::class, 'reopen'])->name('reopen');
 });

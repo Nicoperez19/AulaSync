@@ -875,6 +875,32 @@ class SupportTicketController extends Controller
     }
 
     /**
+     * Actualizar estado y asignación en una sola acción desde Acciones de soporte.
+     */
+    public function updateActions(Request $request, SupportTicket $ticket)
+    {
+        if (! $this->canManageTicket(Auth::user(), $ticket)) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'status'      => 'required|in:open,in_progress,closed',
+            'assigned_to' => 'nullable|exists:users,run',
+        ]);
+
+        $newStatus = $validated['status'];
+        $assignedTo = $validated['assigned_to'] ?: null;
+
+        $ticket->update([
+            'status'      => $newStatus,
+            'assigned_to' => $assignedTo,
+            'closed_at'   => $newStatus === 'closed' ? ($ticket->closed_at ?? now()) : null,
+        ]);
+
+        return back()->with('success', 'Cambios guardados correctamente.');
+    }
+
+    /**
      * Cerrar ticket (dueño o staff).
      */
     public function close(SupportTicket $ticket)

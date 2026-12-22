@@ -61,9 +61,15 @@
                                     @foreach($ticket->attachments as $index => $file)
                                         <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50/50 px-3.5 py-2.5">
                                             <div class="flex items-center gap-3 min-w-0">
-                                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white border border-gray-200 text-gray-500">
-                                                    <i class="fas {{ str_starts_with($file['mime'] ?? '', 'image/') ? 'fa-image text-blue-500' : 'fa-file-alt text-gray-500' }}"></i>
-                                                </span>
+                                                @if(str_starts_with($file['mime'] ?? '', 'image/'))
+                                                    <img src="{{ route('soporte.attachment', ['ticket' => $ticket, 'index' => $index]) }}"
+                                                         alt="{{ $file['name'] ?? 'Evidencia' }}"
+                                                         class="h-10 w-10 shrink-0 rounded-lg object-cover border border-gray-200 bg-white">
+                                                @else
+                                                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white border border-gray-200 text-gray-500">
+                                                        <i class="fas fa-file-alt"></i>
+                                                    </span>
+                                                @endif
                                                 <div class="min-w-0">
                                                     <p class="truncate text-xs font-semibold text-gray-800">{{ $file['name'] ?? 'Archivo' }}</p>
                                                     <p class="text-[11px] text-gray-400">
@@ -142,17 +148,19 @@
 
                     <div class="border-t border-gray-100 p-5 sm:p-6 bg-gray-50/30">
                         @if(!$ticket->isClosed())
-                            <form method="POST" action="{{ route('soporte.reply', $ticket) }}">
+                            <form method="POST" action="{{ route('soporte.reply', $ticket) }}" x-data="{ count: {{ mb_strlen(old('message', '')) }} }">
                                 @csrf
                                 <textarea
                                     name="message"
                                     rows="4"
+                                    maxlength="5000"
+                                    @input="count = $el.value.length"
                                     placeholder="{{ $isTecnico ? 'Escribe tu respuesta al usuario...' : 'Agrega información adicional o consulta el estado...' }}"
                                     class="w-full px-4 py-3 text-sm bg-white border {{ $errors->has('message') ? 'border-red-400' : 'border-gray-300' }} rounded-xl focus:ring-2 focus:ring-[#D12420]/30 focus:border-[#D12420] resize-none"
                                     required
                                 >{{ old('message') }}</textarea>
                                 <div class="flex flex-wrap items-center justify-between gap-3 mt-3">
-                                    <p class="text-xs text-gray-400">Máx. 5000 caracteres</p>
+                                    <p class="text-xs text-gray-400"><span x-text="count">0</span> / 5000 caracteres</p>
                                     <button type="submit"
                                             class="inline-flex items-center gap-2 px-4 py-2 bg-[#D12420] text-white text-xs font-semibold rounded-xl hover:bg-[#950101] transition-colors shadow-xs">
                                         <i class="fas fa-paper-plane"></i>
@@ -199,48 +207,38 @@
                         @endif
 
                         @if($isTecnico)
-                            {{-- Estado --}}
-                            <div>
-                                <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Estado</p>
-                                <form method="POST" action="{{ route('soporte.status', $ticket) }}" class="flex gap-2">
-                                    @csrf
-                                    @method('PATCH')
-                                    <select name="status"
-                                            class="flex-1 px-3 py-2 text-xs font-medium border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#D12420]/30 focus:border-[#D12420]">
+                            <form method="POST" action="{{ route('soporte.actions', $ticket) }}" class="space-y-4">
+                                @csrf
+                                @method('PATCH')
+
+                                <div>
+                                    <label for="ticket-status" class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Estado</label>
+                                    <select id="ticket-status" name="status"
+                                            class="w-full px-3 py-2 text-xs font-medium border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#D12420]/30 focus:border-[#D12420]">
                                         <option value="open" {{ $ticket->status === 'open' ? 'selected' : '' }}>Abierto</option>
                                         <option value="in_progress" {{ $ticket->status === 'in_progress' ? 'selected' : '' }}>En proceso</option>
                                         <option value="closed" {{ $ticket->status === 'closed' ? 'selected' : '' }}>Cerrado</option>
                                     </select>
-                                    <button type="submit"
-                                            class="px-3.5 py-2 bg-slate-800 text-white text-xs font-semibold rounded-xl hover:bg-slate-900 transition-colors">
-                                        OK
-                                    </button>
-                                </form>
-                            </div>
-
-                            {{-- Asignar a --}}
-                            @if($tecnicos->isNotEmpty())
-                                <div>
-                                    <p class="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Asignado a</p>
-                                    <form method="POST" action="{{ route('soporte.assign', $ticket) }}" class="flex gap-2">
-                                        @csrf
-                                        @method('PATCH')
-                                        <select name="assigned_to"
-                                                class="flex-1 px-3 py-2 text-xs font-medium border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#D12420]/30 focus:border-[#D12420]">
-                                            <option value="">Sin asignar</option>
-                                            @foreach($tecnicos as $t)
-                                                <option value="{{ $t->run }}" {{ $ticket->assigned_to === $t->run ? 'selected' : '' }}>
-                                                    {{ $t->name }}
-                                                </option>
-                                            @endforeach
-                                        </select>
-                                        <button type="submit"
-                                                class="px-3.5 py-2 bg-slate-800 text-white text-xs font-semibold rounded-xl hover:bg-slate-900 transition-colors">
-                                            OK
-                                        </button>
-                                    </form>
                                 </div>
-                            @endif
+
+                                <div>
+                                    <label for="ticket-assigned" class="block text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Asignado a</label>
+                                    <select id="ticket-assigned" name="assigned_to"
+                                            class="w-full px-3 py-2 text-xs font-medium border border-gray-300 rounded-xl focus:ring-2 focus:ring-[#D12420]/30 focus:border-[#D12420]">
+                                        <option value="">Sin asignar</option>
+                                        @foreach($tecnicos as $t)
+                                            <option value="{{ $t->run }}" {{ $ticket->assigned_to === $t->run ? 'selected' : '' }}>
+                                                {{ $t->name }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+
+                                <button type="submit"
+                                        class="w-full px-4 py-2.5 bg-slate-800 text-white text-xs font-semibold rounded-xl hover:bg-slate-900 transition-colors shadow-xs">
+                                    Guardar cambios
+                                </button>
+                            </form>
                         @endif
                     </section>
                 @endif
