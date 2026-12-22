@@ -1,29 +1,31 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex items-center gap-3">
-            <a href="{{ route('soporte.index') }}"
-               class="flex items-center justify-center w-8 h-8 bg-white rounded-lg shadow-sm border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors">
-                <i class="fas fa-arrow-left text-sm"></i>
-            </a>
-            <div class="flex-1 min-w-0">
-                <div class="flex flex-wrap items-center gap-2 mb-0.5">
-                    <span class="font-mono text-xs text-gray-400">#{{ $ticket->id }}</span>
-                    {{-- Badge estado --}}
-                    @php $sc = $ticket->statusColor(); @endphp
-                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-                        {{ $sc === 'blue' ? 'bg-blue-100 text-blue-700' : ($sc === 'yellow' ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700') }}">
-                        <span class="w-1.5 h-1.5 rounded-full {{ $sc === 'blue' ? 'bg-blue-500' : ($sc === 'yellow' ? 'bg-yellow-500' : 'bg-green-500') }}"></span>
-                        {{ $ticket->statusLabel() }}
-                    </span>
-                    {{-- Badge prioridad --}}
-                    @php $pc = $ticket->priorityColor(); @endphp
-                    <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
-                        {{ $pc === 'red' ? 'bg-red-100 text-red-700' : ($pc === 'yellow' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600') }}">
-                        {{ $ticket->priorityLabel() }}
-                    </span>
-                    <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{{ $ticket->categoryLabel() }}</span>
+        <div class="flex flex-col gap-3 pr-6 md:flex-row md:items-center md:justify-between">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="p-2 rounded-xl bg-light-cloud-blue shrink-0">
+                    <i class="text-2xl text-white fas fa-ticket-alt" aria-hidden="true"></i>
                 </div>
-                <h2 class="text-xl font-bold text-gray-800 truncate">{{ $ticket->title }}</h2>
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2 mb-0.5">
+                        <span class="font-mono text-xs text-gray-400">#{{ $ticket->id }}</span>
+                        @php $sc = $ticket->statusColor(); @endphp
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
+                            {{ $sc === 'blue' ? 'bg-blue-100 text-blue-700' : ($sc === 'yellow' ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700') }}">
+                            <span class="w-1.5 h-1.5 rounded-full {{ $sc === 'blue' ? 'bg-blue-500' : ($sc === 'yellow' ? 'bg-yellow-500' : 'bg-green-500') }}"></span>
+                            {{ $ticket->statusLabel() }}
+                        </span>
+                        @php $pc = $ticket->priorityColor(); @endphp
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+                            {{ $pc === 'red' ? 'bg-red-100 text-red-700' : ($pc === 'yellow' ? 'bg-yellow-100 text-yellow-700' : 'bg-gray-100 text-gray-600') }}">
+                            {{ $ticket->priorityLabel() }}
+                        </span>
+                        <span class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">{{ $ticket->categoryLabel() }}</span>
+                    </div>
+                    <h2 class="text-2xl font-bold leading-tight text-gray-800 truncate">{{ $ticket->title }}</h2>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                <x-back-button :href="$isTecnico ? route('soporte.index') : route('soporte.contactar')" />
             </div>
         </div>
     </x-slot>
@@ -116,42 +118,46 @@
                 </section>
 
                 {{-- Hilo de respuestas --}}
-                <div class="flex items-center justify-between border-b border-gray-200 pb-2">
-                    <h3 class="text-sm font-bold uppercase tracking-wide text-gray-700">
-                        <i class="fas fa-comments mr-2 text-[#950101]"></i>Conversación
-                    </h3>
-                    <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-600">{{ $ticket->replies->count() }} respuestas</span>
-                </div>
-                @forelse($ticket->replies as $reply)
-                    <article class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm {{ $reply->is_staff_reply ? 'border-l-4 border-l-[#950101]' : '' }}">
-                        <div class="flex items-center justify-between px-5 py-3 border-b border-gray-100
-                                    {{ $reply->is_staff_reply ? 'bg-blue-50' : 'bg-gray-50' }}">
-                            <div class="flex items-center gap-2">
-                                <div class="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold
-                                            {{ $reply->is_staff_reply ? 'bg-blue-200 text-blue-700' : 'bg-gray-200 text-gray-600' }}">
-                                    {{ strtoupper(substr($reply->user?->name ?? 'U', 0, 1)) }}
-                                </div>
-                                <div>
-                                    <p class="text-sm font-semibold text-gray-800 flex items-center gap-1.5">
-                                        {{ $reply->user?->name ?? 'Usuario' }}
-                                        @if($reply->is_staff_reply)
-                                            <span class="px-1.5 py-0.5 text-xs bg-blue-100 text-blue-600 rounded font-medium">Técnico</span>
-                                        @endif
-                                    </p>
-                                    <p class="text-xs text-gray-400">{{ $reply->created_at->format('d/m/Y H:i') }}</p>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="px-5 py-5 sm:px-6">
-                            <p class="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{{ $reply->message }}</p>
-                        </div>
-                    </article>
-                @empty
-                    <div class="text-center py-6 text-sm text-gray-400">
-                        <i class="fas fa-comments text-2xl mb-2 block"></i>
-                        Sin respuestas aún
+                <section class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+                    <div class="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-5 py-3.5">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-gray-600">
+                            <i class="fas fa-comments mr-2 text-[#950101]"></i>Conversación
+                        </h3>
+                        <span class="rounded-full bg-white border border-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-600">{{ $ticket->replies->count() }} respuestas</span>
                     </div>
-                @endforelse
+                    <div class="p-5 space-y-4 sm:p-6">
+                        @forelse($ticket->replies as $reply)
+                            <article class="overflow-hidden rounded-xl border border-gray-200 bg-white {{ $reply->is_staff_reply ? 'border-l-4 border-l-[#950101]' : '' }}">
+                                <div class="flex items-center justify-between px-4 py-2.5 border-b border-gray-100
+                                            {{ $reply->is_staff_reply ? 'bg-blue-50/70' : 'bg-gray-50' }}">
+                                    <div class="flex items-center gap-2">
+                                        <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold
+                                                    {{ $reply->is_staff_reply ? 'bg-blue-200 text-blue-700' : 'bg-gray-200 text-gray-600' }}">
+                                            {{ strtoupper(substr($reply->user?->name ?? 'U', 0, 1)) }}
+                                        </div>
+                                        <div>
+                                            <p class="text-sm font-semibold text-gray-800 flex items-center gap-1.5">
+                                                {{ $reply->user?->name ?? 'Usuario' }}
+                                                @if($reply->is_staff_reply)
+                                                    <span class="px-1.5 py-0.5 text-[11px] bg-blue-100 text-blue-600 rounded font-medium">Técnico</span>
+                                                @endif
+                                            </p>
+                                            <p class="text-xs text-gray-400">{{ $reply->created_at->format('d/m/Y H:i') }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="px-4 py-4">
+                                    <p class="text-sm text-gray-700 whitespace-pre-wrap leading-relaxed">{{ $reply->message }}</p>
+                                </div>
+                            </article>
+                        @empty
+                            <div class="text-center py-6 text-sm text-gray-400">
+                                <i class="fas fa-comments text-2xl mb-2 block text-gray-300"></i>
+                                Sin respuestas aún
+                            </div>
+                        @endforelse
+                    </div>
+                </section>
 
                 {{-- Formulario de respuesta --}}
                 @if(!$ticket->isClosed())
