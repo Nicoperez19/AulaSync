@@ -26,10 +26,18 @@ class SupportTicketController extends Controller
     private function isStaff(User $user): bool
     {
         return $user->is_superuser
-            || (string)$user->run === '19716146'
-            || $this->hasAnyRole($user, ['Técnico', 'Soporte'])
-            || $user->can('gestionar tickets de soporte')
-            || $this->hasAnyRole($user, ['Administrador', 'Super Admin', 'Supervisor']);
+            || (string) $user->run === '19716146'
+            || $this->hasAnyRole($user, ['Super Admin', 'Soporte']);
+    }
+
+    private function autorizarCentroAtencion(): User
+    {
+        $user = Auth::user();
+        if (! $user || ! $this->isStaff($user)) {
+            abort(403, 'Acceso restringido únicamente a Super Admin y Soporte.');
+        }
+
+        return $user;
     }
 
     private function hasAnyRole(User $user, array $roles): bool
@@ -295,8 +303,8 @@ class SupportTicketController extends Controller
     /** Dashboard de gestión para el equipo de soporte. */
     public function dashboard(Request $request)
     {
-        $user = Auth::user();
-        $isStaff = $this->isStaff($user);
+        $user = $this->autorizarCentroAtencion();
+        $isStaff = true;
         $reportData = $this->supportReportData($user, $request);
         $canFilterSede = $reportData['canFilterSede'];
 
@@ -444,7 +452,8 @@ class SupportTicketController extends Controller
     /** Informe detallado de gestión de soporte. */
     public function reportes(Request $request)
     {
-        $data = $this->supportReportData(Auth::user(), $request);
+        $user = $this->autorizarCentroAtencion();
+        $data = $this->supportReportData($user, $request);
         $data['tickets'] = $data['reportTickets']->paginate(25)->withQueryString();
         unset($data['reportTickets']);
 
@@ -454,9 +463,10 @@ class SupportTicketController extends Controller
     /** Descarga el informe de soporte en Excel o PDF. */
     public function exportReportes(Request $request, string $formato)
     {
+        $user = $this->autorizarCentroAtencion();
         abort_unless(in_array($formato, ['excel', 'pdf'], true), 404);
 
-        $data = $this->supportReportData(Auth::user(), $request);
+        $data = $this->supportReportData($user, $request);
         $fechaNombre = $data['fechaInicio']->format('Ymd') . '_' . $data['fechaFin']->format('Ymd');
         $filename = 'reporte_soporte_' . $fechaNombre;
 
@@ -521,11 +531,9 @@ class SupportTicketController extends Controller
      */
     public function index(Request $request)
     {
-        $user      = Auth::user();
-        $isTecnico = $this->isStaff($user);
-        $isGlobalAdmin = $user->is_superuser
-            || (string)$user->run === '19716146'
-            || $this->hasAnyRole($user, ['Super Admin', 'Administrador']);
+        $user      = $this->autorizarCentroAtencion();
+        $isTecnico = true;
+        $isGlobalAdmin = true;
 
         $query = SupportTicket::with(['user', 'assignedTo', 'replies.user'])
             ->orderByRaw("FIELD(status, 'open', 'in_progress', 'closed')")
@@ -729,19 +737,12 @@ class SupportTicketController extends Controller
     }
 
     /**
-     * Ver detalle de un ticket con sus respuestas.
+     * Ver detalle de un ticket con sus respuestas (Centro de Atención).
      */
     public function show(SupportTicket $ticket)
     {
-        $user      = Auth::user();
-        $isTecnico = $this->isStaff($user);
-
-        $canView = $ticket->user_id === $user->run
-            || $this->canManageTicket($user, $ticket);
-
-        if (!$canView) {
-            abort(403, 'No tienes permiso para ver este ticket.');
-        }
+        $user      = $this->autorizarCentroAtencion();
+        $isTecnico = true;
 
         $ticket->load(['user', 'assignedTo', 'replies.user']);
 
