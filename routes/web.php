@@ -136,7 +136,8 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
         ->where('formato', 'excel|pdf')
         ->middleware(['role:Soporte|Administrador|Supervisor|Super Admin', 'permission:reportes'])
         ->name('reportes.export');
-    Route::get('/', [SupportTicketController::class, 'index'])->name('index');
+    Route::redirect('/', '/soporte/tickets');
+    Route::get('/tickets', [SupportTicketController::class, 'index'])->name('index');
     Route::get('/nuevo', [SupportTicketController::class, 'create'])->name('create');
     Route::post('/', [SupportTicketController::class, 'store'])->name('store');
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');

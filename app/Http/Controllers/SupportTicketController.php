@@ -562,7 +562,7 @@ class SupportTicketController extends Controller
                 ? Sede::where('id_sede', $user->id_sede)->get()
                 : collect());
 
-        return view('centro-atencion.index', compact('tickets', 'isTecnico', 'isGlobalAdmin', 'sedes'));
+        return view('centro-atencion.tickets', compact('tickets', 'isTecnico', 'isGlobalAdmin', 'sedes'));
     }
 
     /**
