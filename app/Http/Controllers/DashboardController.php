@@ -634,13 +634,8 @@ class DashboardController extends Controller
         $fechaFinYmd = $fechaFin->format('Y-m-d');
 
         $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
-        try {
-            $ultimaActualizacionCnr = ClaseNoRealizada::whereBetween('fecha_clase', [$fechaInicioYmd, $fechaFinYmd])
-                ->max('updated_at') ?? 'sin-cambios';
-        } catch (\Throwable $e) {
-            $ultimaActualizacionCnr = 'sin-cambios';
-        }
-        $cacheKey = "dash_status_{$tenantId}_{$rango}_{$fechaInicioYmd}_{$fechaFinYmd}_{$ultimaActualizacionCnr}";
+        $versionStamp = TodasClasesService::getCacheVersionStamp($fechaInicioYmd, $fechaFinYmd);
+        $cacheKey = "dash_status_{$tenantId}_{$rango}_{$fechaInicioYmd}_{$fechaFinYmd}_{$versionStamp}";
 
         $computeStatusData = function () use (
         $rango, $fechaInicio, $fechaFin, $fechaInicioYmd, $fechaFinYmd, $tenantId
@@ -815,7 +810,7 @@ class DashboardController extends Controller
     };
 
         try {
-            $data = \Illuminate\Support\Facades\Cache::remember($cacheKey, 60, $computeStatusData);
+            $data = \Illuminate\Support\Facades\Cache::remember($cacheKey, 1800, $computeStatusData);
         } catch (\Throwable $e) {
             $data = $computeStatusData();
         }

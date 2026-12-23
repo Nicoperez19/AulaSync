@@ -2967,126 +2967,161 @@ class ReportController extends Controller
         $fechaFin = $request->get('fecha_fin', $defaultFin);
         $escuelaFiltro = $request->get('escuela', '');
 
-        $servicio = new TodasClasesService();
-        $todasLasClases = $servicio->obtenerTodasLasClases(
-            $fechaInicio,
-            $fechaFin,
-            $periodo
-        );
+        $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
+        $versionStamp = TodasClasesService::getCacheVersionStamp($fechaInicio, $fechaFin);
+        $cacheKey = "cumplimiento_escuelas_{$tenantId}_{$periodo}_{$fechaInicio}_{$fechaFin}_{$versionStamp}";
 
-        $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
-            $fecha = ($item['fecha'] instanceof Carbon)
-                ? $item['fecha']->format('Y-m-d')
-                : Carbon::parse($item['fecha'])->format('Y-m-d');
-            return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
-        });
+        $computeBaseData = function () use ($fechaInicio, $fechaFin, $periodo) {
+            $servicio = new TodasClasesService();
+            $todasLasClases = $servicio->obtenerTodasLasClases(
+                $fechaInicio,
+                $fechaFin,
+                $periodo
+            );
 
-        $escuelasData = [];
-        $totalGeneral = 0;
-        $impartidasGeneral = 0;
-        $noRegistradasGeneral = 0;
-        $realizadasGeneral = 0;
-        $recuperadasGeneral = 0;
-        $justificadasGeneral = 0;
+            $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
+                $fecha = ($item['fecha'] instanceof Carbon)
+                    ? $item['fecha']->format('Y-m-d')
+                    : Carbon::parse($item['fecha'])->format('Y-m-d');
+                return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
+            });
 
-        $clasesFiltradasDetalle = collect();
+            $escuelasData = [];
+            $totalGeneral = 0;
+            $impartidasGeneral = 0;
+            $noRegistradasGeneral = 0;
+            $realizadasGeneral = 0;
+            $recuperadasGeneral = 0;
+            $justificadasGeneral = 0;
 
-        foreach ($clasesAgrupadas as $bloqueItems) {
-            $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
-            $primerItem = $bloqueItems->first();
-            $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
-            $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
+            $clasesDetalleBase = collect();
 
-            if (!isset($escuelasData[$escuelaNombre])) {
-                $escuelasData[$escuelaNombre] = [
-                    'id_escuela'     => $idEscuela,
-                    'nombre'         => $escuelaNombre,
-                    'impartidas'     => 0,
-                    'realizadas'     => 0,
-                    'recuperadas'    => 0,
-                    'justificadas'   => 0,
-                    'no_registradas' => 0,
-                    'total'          => 0,
-                    'pct'            => 0,
-                ];
-            }
+            foreach ($clasesAgrupadas as $bloqueItems) {
+                $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
+                $primerItem = $bloqueItems->first();
+                $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
+                $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
 
-            if (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
-                $estadoBloque = in_array('Pendiente de Recuperación', $estados, true) ? 'Pendiente de Recuperación' : 'No Registrada';
-                $noRegistradasGeneral++;
-                $escuelasData[$escuelaNombre]['no_registradas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            } elseif (in_array('Recuperada', $estados, true)) {
-                $estadoBloque = 'Recuperada';
-                $recuperadasGeneral++;
-                $impartidasGeneral++;
-                $escuelasData[$escuelaNombre]['recuperadas']++;
-                $escuelasData[$escuelaNombre]['impartidas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
-                $estadoBloque = 'Justificada';
-                $justificadasGeneral++;
-                $impartidasGeneral++;
-                $escuelasData[$escuelaNombre]['justificadas']++;
-                $escuelasData[$escuelaNombre]['impartidas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            } elseif (in_array('Planificada', $estados, true)) {
-                continue;
-            } else {
-                $estadoBloque = 'Realizada';
-                $realizadasGeneral++;
-                $impartidasGeneral++;
-                $escuelasData[$escuelaNombre]['realizadas']++;
-                $escuelasData[$escuelaNombre]['impartidas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            }
+                if (!isset($escuelasData[$escuelaNombre])) {
+                    $escuelasData[$escuelaNombre] = [
+                        'id_escuela'     => $idEscuela,
+                        'nombre'         => $escuelaNombre,
+                        'impartidas'     => 0,
+                        'realizadas'     => 0,
+                        'recuperadas'    => 0,
+                        'justificadas'   => 0,
+                        'no_registradas' => 0,
+                        'total'          => 0,
+                        'pct'            => 0,
+                    ];
+                }
 
-            $totalGeneral++;
+                if (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
+                    $estadoBloque = in_array('Pendiente de Recuperación', $estados, true) ? 'Pendiente de Recuperación' : 'No Registrada';
+                    $noRegistradasGeneral++;
+                    $escuelasData[$escuelaNombre]['no_registradas']++;
+                    $escuelasData[$escuelaNombre]['total']++;
+                } elseif (in_array('Recuperada', $estados, true)) {
+                    $estadoBloque = 'Recuperada';
+                    $recuperadasGeneral++;
+                    $impartidasGeneral++;
+                    $escuelasData[$escuelaNombre]['recuperadas']++;
+                    $escuelasData[$escuelaNombre]['impartidas']++;
+                    $escuelasData[$escuelaNombre]['total']++;
+                } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
+                    $estadoBloque = 'Justificada';
+                    $justificadasGeneral++;
+                    $impartidasGeneral++;
+                    $escuelasData[$escuelaNombre]['justificadas']++;
+                    $escuelasData[$escuelaNombre]['impartidas']++;
+                    $escuelasData[$escuelaNombre]['total']++;
+                } elseif (in_array('Planificada', $estados, true)) {
+                    continue;
+                } else {
+                    $estadoBloque = 'Realizada';
+                    $realizadasGeneral++;
+                    $impartidasGeneral++;
+                    $escuelasData[$escuelaNombre]['realizadas']++;
+                    $escuelasData[$escuelaNombre]['impartidas']++;
+                    $escuelasData[$escuelaNombre]['total']++;
+                }
 
-            if (empty($escuelaFiltro) || $escuelaNombre === $escuelaFiltro || $idEscuela === $escuelaFiltro) {
+                $totalGeneral++;
+
                 $primerItem['estado_bloque'] = $estadoBloque;
-                $clasesFiltradasDetalle->push($primerItem);
+                $primerItem['escuela_nombre_norm'] = $escuelaNombre;
+                $primerItem['id_escuela_norm'] = $idEscuela;
+                $primerItem['estado_label'] = $estadoBloque;
+                $primerItem['estado_color'] = match ($estadoBloque) {
+                    'No Registrada' => 'bg-rose-100 text-rose-800',
+                    'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
+                    'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
+                    default => 'bg-indigo-100 text-indigo-800',
+                };
+                $primerItem['fecha_fmt'] = ($primerItem['fecha'] instanceof Carbon)
+                    ? $primerItem['fecha']->format('d/m/Y')
+                    : Carbon::parse($primerItem['fecha'])->format('d/m/Y');
+
+                $clasesDetalleBase->push($primerItem);
             }
+
+            foreach ($escuelasData as &$esc) {
+                $pct = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
+                $esc['pct'] = $pct;
+                $esc['badge_color'] = $pct >= 90
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
+                $esc['bar_color'] = $pct >= 90
+                    ? 'bg-emerald-500'
+                    : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
+            }
+            unset($esc);
+
+            uasort($escuelasData, function ($a, $b) {
+                return $b['total'] <=> $a['total'];
+            });
+
+            $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
+            $escuelasDisponibles = array_keys($escuelasData);
+            sort($escuelasDisponibles);
+
+            return [
+                'escuelasData'         => $escuelasData,
+                'clasesDetalleBase'    => $clasesDetalleBase->values()->all(),
+                'totalGeneral'         => $totalGeneral,
+                'impartidasGeneral'    => $impartidasGeneral,
+                'noRegistradasGeneral' => $noRegistradasGeneral,
+                'realizadasGeneral'    => $realizadasGeneral,
+                'recuperadasGeneral'   => $recuperadasGeneral,
+                'justificadasGeneral'  => $justificadasGeneral,
+                'pctGeneral'           => $pctGeneral,
+                'escuelasDisponibles'  => $escuelasDisponibles,
+            ];
+        };
+
+        try {
+            $cached = Cache::remember($cacheKey, 1800, $computeBaseData);
+        } catch (\Throwable $e) {
+            $cached = $computeBaseData();
         }
 
-        foreach ($escuelasData as &$esc) {
-            $esc['pct'] = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
+        $escuelasData = $cached['escuelasData'];
+        $totalGeneral = $cached['totalGeneral'];
+        $impartidasGeneral = $cached['impartidasGeneral'];
+        $noRegistradasGeneral = $cached['noRegistradasGeneral'];
+        $realizadasGeneral = $cached['realizadasGeneral'];
+        $recuperadasGeneral = $cached['recuperadasGeneral'];
+        $justificadasGeneral = $cached['justificadasGeneral'];
+        $pctGeneral = $cached['pctGeneral'];
+        $escuelasDisponibles = $cached['escuelasDisponibles'];
+
+        $clasesFiltradasDetalle = collect($cached['clasesDetalleBase']);
+        if (!empty($escuelaFiltro)) {
+            $clasesFiltradasDetalle = $clasesFiltradasDetalle->filter(function ($item) use ($escuelaFiltro) {
+                return ($item['escuela_nombre_norm'] ?? '') === $escuelaFiltro
+                    || ($item['id_escuela_norm'] ?? '') === $escuelaFiltro;
+            })->values();
         }
-        unset($esc);
-
-        uasort($escuelasData, function ($a, $b) {
-            return $b['total'] <=> $a['total'];
-        });
-
-        foreach ($escuelasData as &$esc) {
-            $pct = $esc['pct'] ?? 0;
-            $esc['badge_color'] = $pct >= 90
-                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
-            $esc['bar_color'] = $pct >= 90
-                ? 'bg-emerald-500'
-                : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
-        }
-        unset($esc);
-
-        $clasesFiltradasDetalle = $clasesFiltradasDetalle->map(function ($c) {
-            $est = $c['estado_bloque'] ?? $c['estado'] ?? 'Realizada';
-            $c['estado_label'] = $est;
-            $c['estado_color'] = match ($est) {
-                'No Registrada' => 'bg-rose-100 text-rose-800',
-                'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
-                'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
-                default => 'bg-indigo-100 text-indigo-800',
-            };
-            $c['fecha_fmt'] = ($c['fecha'] instanceof Carbon)
-                ? $c['fecha']->format('d/m/Y')
-                : Carbon::parse($c['fecha'])->format('d/m/Y');
-            return $c;
-        });
-
-        $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
-        $escuelasDisponibles = array_keys($escuelasData);
-        sort($escuelasDisponibles);
 
         $periodosDisponibles = SemesterHelper::getPeriodosDisponibles();
 

@@ -28,6 +28,22 @@ class TodasClasesService
     protected $recuperacionesPorReagendadaCache = [];
 
     /**
+     * Generar marca de versión para invalidar cachés cuando cambian clases, asistencias o reservas.
+     */
+    public static function getCacheVersionStamp(string $fechaInicio, string $fechaFin): string
+    {
+        try {
+            $cnrMax = ClaseNoRealizada::whereBetween('fecha_clase', [$fechaInicio, $fechaFin])->max('updated_at') ?? '';
+            $resMax = Reserva::whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])->max('updated_at') ?? '';
+            $asisMax = \Illuminate\Support\Facades\DB::connection('tenant')->table('asistencias')->max('updated_at') ?? '';
+
+            return md5("{$cnrMax}|{$resMax}|{$asisMax}");
+        } catch (\Throwable $e) {
+            return 'sin-cambios';
+        }
+    }
+
+    /**
      * Obtener todas las clases (planificadas, realizadas y no realizadas)
      */
     public function obtenerTodasLasClases($fechaInicio = null, $fechaFin = null, $periodo = null, $search = null, $estado = null, $ua = null)

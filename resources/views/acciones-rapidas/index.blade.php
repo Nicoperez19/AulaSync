@@ -8,7 +8,7 @@
 
                 <div>
                     <h2 class="text-2xl font-bold leading-tight">Acciones Rápidas</h2>
-                    <p class="text-sm text-gray-500">Gestión centralizada de reservas y espacios del sistema</p>
+                    <p class="text-sm text-gray-500">Accesos directos para la gestión diaria del sistema</p>
                 </div>
             </div>
 
@@ -116,25 +116,27 @@
             </div>
         </div>
 
-        <!-- Gestionar Reservas -->
-        <div class="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1">
+        <!-- Fallas e Incidencias (solo con permiso "manejo de incidencias") -->
+        @can('manejo de incidencias')
+        <div class="rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1" style="background:linear-gradient(135deg,#f43f5e,#e11d48)">
             <div class="p-6 text-white">
                 <div class="flex items-center justify-center mb-4">
                     <div class="w-16 h-16 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
-                        <i class="fas fa-calendar-check text-2xl"></i>
+                        <i class="fas fa-triangle-exclamation text-2xl"></i>
                     </div>
                 </div>
-                <h3 class="text-xl font-semibold text-center mb-2">Gestionar Reservas</h3>
-                <p class="text-blue-100 text-sm text-center mb-4">
-                    Editar y administrar reservas existentes
+                <h3 class="text-xl font-semibold text-center mb-2">Fallas e Incidencias</h3>
+                <p class="text-sm text-center mb-4" style="color:#ffe4e6">
+                    Reportar fallas y ver por qué una sala está en mantenimiento
                 </p>
-                <a href="{{ route('quick-actions.gestionar-reservas') }}" 
-                   class="w-full inline-flex items-center justify-center px-4 py-3 bg-white text-blue-600 rounded-lg hover:bg-blue-50 transition-colors font-medium">
-                    <i class="fas fa-list text-blue-600 mr-2"></i>
-                    Ver Lista
+                <a href="{{ route('quick-actions.incidencias.index') }}"
+                   class="w-full inline-flex items-center justify-center px-4 py-3 bg-white rounded-lg hover:bg-gray-50 transition-colors font-medium" style="color:#e11d48">
+                    <i class="fas fa-clipboard-list mr-2" style="color:#e11d48"></i>
+                    Ver incidencias
                 </a>
             </div>
         </div>
+        @endcan
 
         <!-- Gestionar Espacios -->
         <div class="bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1">
@@ -156,28 +158,25 @@
             </div>
         </div>
 
-        <!-- Fallas e Incidencias (solo con permiso "manejo de incidencias") -->
-        @can('manejo de incidencias')
-        <div class="rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1" style="background:linear-gradient(135deg,#f43f5e,#e11d48)">
+        <!-- Gestionar Reservas -->
+        <div class="bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1">
             <div class="p-6 text-white">
                 <div class="flex items-center justify-center mb-4">
                     <div class="w-16 h-16 bg-white bg-opacity-20 rounded-full flex items-center justify-center">
-                        <i class="fas fa-triangle-exclamation text-2xl"></i>
+                        <i class="fas fa-calendar-check text-2xl"></i>
                     </div>
                 </div>
-                <h3 class="text-xl font-semibold text-center mb-2">Fallas e Incidencias</h3>
-                <p class="text-sm text-center mb-4" style="color:#ffe4e6">
-                    Reportar fallas y ver por qué una sala está en mantenimiento
+                <h3 class="text-xl font-semibold text-center mb-2">Gestionar Reservas</h3>
+                <p class="text-blue-100 text-sm text-center mb-4">
+                    Editar y administrar reservas existentes
                 </p>
-                <a href="{{ route('quick-actions.incidencias.index') }}"
-                   class="w-full inline-flex items-center justify-center px-4 py-3 bg-white rounded-lg hover:bg-gray-50 transition-colors font-medium" style="color:#e11d48">
-                    <i class="fas fa-clipboard-list mr-2" style="color:#e11d48"></i>
-                    Ver incidencias
+                <a href="{{ route('quick-actions.gestionar-reservas') }}" 
+                   class="w-full inline-flex items-center justify-center px-4 py-3 bg-white text-blue-600 rounded-lg hover:bg-blue-50 transition-colors font-medium">
+                    <i class="fas fa-list text-blue-600 mr-2"></i>
+                    Ver Lista
                 </a>
             </div>
         </div>
-
-        @endcan
 
         <!-- Gestionar Reservas de Salas de Estudio -->
         <div class="bg-gradient-to-br from-amber-500 to-amber-600 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 transform hover:-translate-y-1">
