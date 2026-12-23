@@ -65,7 +65,7 @@
                         <x-form.label for="email" :value="__('Correo')" />
                         <x-form.input-with-icon-wrapper>
                             <x-slot name="icon">
-                                <x-heroicon-o-mail class="w-5 h-5" />
+                                <x-heroicon-o-envelope class="w-5 h-5" />
                             </x-slot>
                             <x-form.input withicon id="email" class="block w-full" type="email" name="email"
                                 value="{{ old('email', $user->email ?? '') }}" placeholder="{{ __('Correo') }}" />
@@ -96,7 +96,7 @@
                         <x-form.label for="direccion" :value="__('Dirección')" />
                         <x-form.input-with-icon-wrapper>
                             <x-slot name="icon">
-                                <x-heroicon-o-location-marker class="w-5 h-5" />
+                                <x-heroicon-o-map-pin class="w-5 h-5" />
                             </x-slot>
                             <x-form.input withicon id="direccion" class="block w-full" type="text" name="direccion"
                                 value="{{ old('direccion', $user->direccion ?? '') }}"

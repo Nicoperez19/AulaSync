@@ -21,7 +21,7 @@
 
                         <x-form.input-with-icon-wrapper>
                             <x-slot name="icon">
-                                <x-heroicon-o-mail aria-hidden="true" class="w-5 h-5" />
+                                <x-heroicon-o-envelope aria-hidden="true" class="w-5 h-5" />
                             </x-slot>
 
                             <x-form.input withicon id="email" class="block w-full" type="email" name="email"
@@ -31,7 +31,7 @@
 
                     <div>
                         <x-button variant="login" class="justify-center w-full gap-1">
-                            <x-heroicon-o-mail class="w-7 h-7" aria-hidden="true" />
+                            <x-heroicon-o-envelope class="w-7 h-7" aria-hidden="true" />
                             <span>{{ __('Enviar correo con enlace de recuperación') }}</span>
                         </x-button>
                     </div>

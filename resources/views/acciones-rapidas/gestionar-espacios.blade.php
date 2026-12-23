@@ -249,7 +249,7 @@ async function cargarEspacios() {
                 <tr>
                     <td colspan="7" class="px-6 py-12 text-center text-gray-500">
                         <div class="flex flex-col items-center">
-                            <!-- <x-heroicon-o-exclamation class="w-12 h-12 text-yellow-300 mb-4" /> -->
+                            <!-- <x-heroicon-o-exclamation-triangle class="w-12 h-12 text-yellow-300 mb-4" /> -->
                             <i class="fa-solid fa-triangle-exclamation text-6xl text-yellow-300 mb-4"></i>
                             <p>No se encontraron espacios</p>
                         </div>

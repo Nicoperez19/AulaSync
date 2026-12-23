@@ -6,7 +6,7 @@
             <div class="flex items-center justify-between">
                 <h2 class="text-xl font-bold">Agregar Nueva Reserva</h2>
                 <button onclick="cerrarModalAgregarReserva()" class="text-white hover:text-gray-200">
-                    <x-heroicon-s-x class="w-6 h-6" />
+                    <x-heroicon-s-x-mark class="w-6 h-6" />
                 </button>
             </div>
         </div>

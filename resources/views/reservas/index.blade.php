@@ -98,7 +98,7 @@
                 <input type="hidden" id="hora_salida" name="hora_salida" />
                 <div class="flex justify-end pt-4">
                     <x-button id="btn-submit-reserva" variant="add" type="submit" class="gap-2">
-                        <x-heroicon-o-user-add class="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <x-heroicon-o-user-plus class="w-4 h-4 shrink-0" aria-hidden="true" />
                         {{ __('Agregar Reserva') }}
                     </x-button>
                 </div>

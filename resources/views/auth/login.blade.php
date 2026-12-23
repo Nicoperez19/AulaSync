@@ -94,7 +94,7 @@
 
                 <div>
                     <x-button variant="login" style="background-color: #D2091E !important;" class="justify-center w-full gap-1 hover:brightness-90 transition">
-                        <x-heroicon-o-login class="w-7 h-7" aria-hidden="true" />
+                        <x-heroicon-o-arrow-right-end-on-rectangle class="w-7 h-7" aria-hidden="true" />
                         <span>{{ __('Ingresar') }}</span>
                     </x-button>
                 </div>

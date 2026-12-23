@@ -5,7 +5,7 @@
         <div class="relative flex items-center justify-between p-4 bg-blue-600 text-white">
             <h2 class="text-lg font-bold">¿Qué desea editar?</h2>
             <button onclick="cerrarModalEditar()" class="text-white hover:text-gray-200">
-                <x-heroicon-s-x class="w-5 h-5" />
+                <x-heroicon-s-x-mark class="w-5 h-5" />
             </button>
         </div>
 
@@ -28,7 +28,7 @@
                 onclick="abrirModalEditarEspacios()"
                 class="w-full flex items-center justify-between p-4 text-left bg-green-50 border border-green-200 rounded-lg hover:bg-green-100 transition-colors">
                 <div class="flex items-center space-x-3">
-                    <x-heroicon-s-office-building class="w-5 h-5 text-green-600" />
+                    <x-heroicon-s-building-office class="w-5 h-5 text-green-600" />
                     <div>
                         <p class="font-medium text-gray-900">Editar Espacios</p>
                         <p class="text-sm text-gray-600">Cambiar estado de espacios ocupados</p>
