@@ -1,6 +1,10 @@
 <?php
+
+use App\Http\Controllers\Api\ApiReservaController;
 use App\Http\Controllers\AreaAcademicaController;
 use App\Http\Controllers\AsignaturaController;
+use App\Http\Controllers\AsistenteAcademicoController;
+use App\Http\Controllers\AuditoriaClaseController;
 use App\Http\Controllers\CampusController;
 use App\Http\Controllers\CarreraController;
 use App\Http\Controllers\ClasesNoRealizadasController;
@@ -9,21 +13,24 @@ use App\Http\Controllers\ControlDocenteController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataLoadController;
 use App\Http\Controllers\DiaFeriadoController;
+use App\Http\Controllers\EscuelaController;
 use App\Http\Controllers\EspacioController;
 use App\Http\Controllers\FacultadController;
 use App\Http\Controllers\HorariosController;
-use App\Http\Controllers\LicenciaProfesorController;
+use App\Http\Controllers\JefeCarreraController;
 use App\Http\Controllers\ManualController;
 use App\Http\Controllers\MapasController;
-use App\Http\Controllers\NotificationController;
-use App\Http\Controllers\PermisionController;
+use App\Http\Controllers\ModuloActualController;
+use App\Http\Controllers\OcupacionHistoricoController;
+use App\Http\Controllers\PermissionController;
 use App\Http\Controllers\PisoController;
 use App\Http\Controllers\PlanoDigitalController;
 use App\Http\Controllers\ProfesorColaboradorController;
 use App\Http\Controllers\ProfesorController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\QrPersonalController;
 use App\Http\Controllers\QuickActionsController;
-use App\Http\Controllers\RecuperacionClaseController;
+use App\Http\Controllers\IncidenciaEspacioController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReservasController;
 use App\Http\Controllers\RoleController;
@@ -34,8 +41,8 @@ use App\Http\Controllers\TenantInitializationController;
 use App\Http\Controllers\UniversidadController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VisitanteController;
+use App\Livewire\CorreosMasivosManager;
 use Illuminate\Support\Facades\Route;
-use Spatie\Permission\Middleware\RoleMiddleware;
 
 /*
  * |--------------------------------------------------------------------------
@@ -76,6 +83,7 @@ Route::prefix('tenant/initialization')->name('tenant.initialization.')->group(fu
     Route::post('/complete', [TenantInitializationController::class, 'complete'])->name('complete');
     Route::get('/success', [TenantInitializationController::class, 'success'])->name('success');
     Route::get('/previous', [TenantInitializationController::class, 'previousStep'])->name('previous');
+    Route::get('/cancel', [TenantInitializationController::class, 'cancel'])->name('cancel');
     // Pisos - para agregar pisos en el wizard
     Route::post('/pisos', [PisoController::class, 'store'])->name('pisos.store');
     // Rutas API para obtener pisos y espacios en el wizard
@@ -89,9 +97,18 @@ Route::get('/', function () {
 
 // Rutas públicas de módulos actuales (sin autenticación)
 Route::middleware(['tenant', 'extend.execution:180'])->group(function () {
-    Route::get('/modulos-actuales', [\App\Http\Controllers\TableController::class, 'index'])->name('modulos.actuales');
-    Route::get('/modulos-actuales/actualizar-datos', [\App\Http\Controllers\TableController::class, 'actualizarDatos'])->name('modulos.actuales.datos');
+    Route::get('/modulos-actuales', [ModuloActualController::class, 'index'])->name('modulos.actuales');
+    Route::get('/modulos-actuales/actualizar-datos', [ModuloActualController::class, 'actualizarDatos'])->name('modulos.actuales.datos');
 });
+
+// Ruta Keep-Alive de sesión y refresco de CSRF token
+Route::middleware(['tenant'])->get('/keep-alive', function () {
+    return response()->json([
+        'status' => 'ok',
+        'timestamp' => now()->format('Y-m-d H:i:s'),
+        'csrf_token' => csrf_token(),
+    ]);
+})->name('web.keep-alive');
 
 // Manual de Usuario - accesible para cualquier usuario autenticado
 Route::middleware(['auth'])->group(function () {
@@ -101,30 +118,44 @@ Route::middleware(['auth'])->group(function () {
         ->name('manual.image');
 });
 
-// Soporte Técnico (sistema de tickets)
+// Centro de Notificaciones (disponible en todas las sedes: usa la sede activa en sesión)
+Route::middleware(['auth', 'tenant.init', 'role_or_permission:Administrador|Supervisor|manejo de incidencias|acciones rapidas'])->group(function () {
+    Route::view('/centro-notificaciones', 'centro-notificaciones.index')->name('notificaciones.index');
+    Route::redirect('/notificaciones', '/centro-notificaciones');
+});
+
+// Contactar Soporte (vista para usuarios sin perfil de soporte)
+Route::middleware(['auth', 'tenant.init'])->group(function () {
+    Route::get('/contactar-soporte', [SupportTicketController::class, 'contactar'])->name('soporte.contactar');
+    Route::get('/contactar-soporte/{ticket}', [SupportTicketController::class, 'contactarShow'])->name('soporte.contactar.show');
+});
+
+// Centro de Atención (solo Super Admin y perfil Soporte; autorización validada en controlador)
 Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')->group(function () {
-    Route::get('/', [SupportTicketController::class, 'index'])->name('index');
-    Route::get('/nuevo', [SupportTicketController::class, 'create'])->name('create');
+    Route::get('/dashboard', [SupportTicketController::class, 'dashboard'])->name('dashboard');
+    Route::get('/reportes', [SupportTicketController::class, 'reportes'])->name('reportes');
+    Route::get('/reportes/exportar/{formato}', [SupportTicketController::class, 'exportReportes'])
+        ->where('formato', 'excel|pdf')
+        ->name('reportes.export');
+    Route::redirect('/', '/soporte/tickets');
+    Route::get('/tickets', [SupportTicketController::class, 'index'])->name('index');
+    Route::get('/nuevo-ticket', [SupportTicketController::class, 'create'])->name('create');
+    Route::redirect('/nuevo', '/soporte/nuevo-ticket');
     Route::post('/', [SupportTicketController::class, 'store'])->name('store');
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
+    Route::get('/{ticket}/evidencia/{index}', [SupportTicketController::class, 'downloadAttachment'])->whereNumber('index')->name('attachment');
     Route::post('/{ticket}/responder', [SupportTicketController::class, 'reply'])->name('reply');
-    Route::patch('/{ticket}/estado', [SupportTicketController::class, 'updateStatus'])->name('status');
-    Route::patch('/{ticket}/asignar', [SupportTicketController::class, 'assign'])->name('assign');
-    Route::post('/{ticket}/cerrar', [SupportTicketController::class, 'close'])->name('close');
+    Route::patch('/{ticket}/acciones', [SupportTicketController::class, 'updateActions'])->name('actions');
     Route::post('/{ticket}/reabrir', [SupportTicketController::class, 'reopen'])->name('reopen');
 });
 
-// Dashboard - Solo Administrador y Supervisor
-Route::middleware(['auth', 'tenant.init', 'permission:dashboard', 'extend.execution:300'])->group(function () {
+// Dashboard - Administrador, Supervisor, Director o permiso dashboard
+Route::middleware(['auth', 'tenant.init', 'role_or_permission:Administrador|Supervisor|Director|Estudiante en Práctica|dashboard', 'extend.execution:300'])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-    Route::get('/dashboard/widget-data', [DashboardController::class, 'getWidgetData'])->name('dashboard.widget-data');
-    Route::get('/dashboard/horarios-semana', [DashboardController::class, 'horariosSemana'])->name('dashboard.horarios-semana');
-    Route::get('/dashboard/utilizacion-data', [DashboardController::class, 'getUtilizacionData'])->name('dashboard.utilizacion-data');
-    Route::get('/dashboard/accesos-data', [DashboardController::class, 'getAccesosData'])->name('dashboard.accesos-data');
-    Route::get('/dashboard/clases-no-realizadas-data', [DashboardController::class, 'getClasesNoRealizadasData'])->name('dashboard.clases-no-realizadas-data');
-    Route::get('/dashboard/estadisticas-filtradas', [DashboardController::class, 'getEstadisticasFiltradas'])->name('dashboard.estadisticas-filtradas');
-    Route::get('/dashboard/graficos-ajax', [DashboardController::class, 'obtenerDatosGraficosAjax'])->name('dashboard.graficos-ajax');
-    Route::get('/dashboard/graficos-rango', [DashboardController::class, 'getGraficosRango'])->name('dashboard.graficos-rango');
+    Route::get('/dashboard/horarios-actual', [DashboardController::class, 'horariosActualAjax'])->name('dashboard.horarios-actual');
+    Route::get('/dashboard/ocupacion-datos', [DashboardController::class, 'ocupacionDatosAjax'])->name('dashboard.ocupacion-datos');
+    Route::get('/dashboard/ocupacion/export/{format}', [DashboardController::class, 'exportOcupacion'])->name('dashboard.ocupacion.export');
+    Route::get('/dashboard/status-clases', [DashboardController::class, 'statusClasesAjax'])->name('dashboard.status-clases');
 });
 
 Route::middleware(['auth', 'tenant.init', 'role:Administrador'])->group(function () {
@@ -135,16 +166,16 @@ Route::middleware(['auth', 'tenant.init', 'role:Administrador'])->group(function
     Route::put('user/user_update/{run}', [UserController::class, 'update'])->name('users.update');
 
     // Rutas para QR Personal (requiere permiso adicional 'generar qr personal')
-    Route::post('/user/qr-personal/{run}/generar', [\App\Http\Controllers\QrPersonalController::class, 'generar'])->name('users.qr.generar');
-    Route::get('/user/qr-personal/{run}/descargar', [\App\Http\Controllers\QrPersonalController::class, 'descargar'])->name('users.qr.descargar');
-    Route::get('/user/qr-personal/{run}/preview', [\App\Http\Controllers\QrPersonalController::class, 'preview'])->name('users.qr.preview');
-    Route::delete('/user/qr-personal/{run}/anular', [\App\Http\Controllers\QrPersonalController::class, 'anular'])->name('users.qr.anular');
-    Route::get('/user/qr-personal/{run}/verificar', [\App\Http\Controllers\QrPersonalController::class, 'verificar'])->name('users.qr.verificar');
+    Route::post('/user/qr-personal/{run}/generar', [QrPersonalController::class, 'generar'])->name('users.qr.generar');
+    Route::get('/user/qr-personal/{run}/descargar', [QrPersonalController::class, 'descargar'])->name('users.qr.descargar');
+    Route::get('/user/qr-personal/{run}/preview', [QrPersonalController::class, 'preview'])->name('users.qr.preview');
+    Route::delete('/user/qr-personal/{run}/anular', [QrPersonalController::class, 'anular'])->name('users.qr.anular');
+    Route::get('/user/qr-personal/{run}/verificar', [QrPersonalController::class, 'verificar'])->name('users.qr.verificar');
 });
 
 // Administración de Correos Masivos - Administrador y Supervisor
 Route::middleware(['auth', 'role:Administrador|Supervisor'])->group(function () {
-    Route::get('/correos-masivos', \App\Livewire\CorreosMasivosManager::class)->name('correos-masivos.index');
+    Route::get('/correos-masivos', CorreosMasivosManager::class)->name('correos-masivos.index');
 });
 
 // Estadísticas de clases no realizadas - Administrador y Supervisor
@@ -210,11 +241,11 @@ Route::group(['middleware' => ['permission:mantenedor de roles']], function () {
 });
 
 Route::group(['middleware' => ['permission:mantenedor de permisos']], function () {
-    Route::get('/permission/permission_index', [PermisionController::class, 'index'])->name('permissions.index');
-    Route::delete('/permission/permission_delete/{id}', [PermisionController::class, 'destroy'])->name('permission.delete');
-    Route::get('/permission/permission_edit/{id}', [PermisionController::class, 'edit'])->name('permissions.edit');
-    Route::put('/permission/permission_update/{id}', [PermisionController::class, 'update'])->name('permissions.update');
-    Route::post('/permission/permission_store', [PermisionController::class, 'store'])->name('permission.add');
+    Route::get('/permission/permission_index', [PermissionController::class, 'index'])->name('permissions.index');
+    Route::delete('/permission/permission_delete/{id}', [PermissionController::class, 'destroy'])->name('permission.delete');
+    Route::get('/permission/permission_edit/{id}', [PermissionController::class, 'edit'])->name('permissions.edit');
+    Route::put('/permission/permission_update/{id}', [PermissionController::class, 'update'])->name('permissions.update');
+    Route::post('/permission/permission_store', [PermissionController::class, 'store'])->name('permission.add');
 });
 
 // Control Docente - Vista combinada Ausencias + Recuperación
@@ -238,8 +269,8 @@ Route::group(['middleware' => ['auth', 'permission:gestionar recuperacion clases
     })->name('recuperacion-clases.index');
 });
 
-// Días Feriados
-Route::group(['middleware' => ['auth', 'permission:mantenedor de feriados']], function () {
+// Calendario Académico: accesible por Administrador, Supervisor o quien tenga permiso de feriados
+Route::middleware(['auth', 'role_or_permission:Administrador|Supervisor|mantenedor de feriados'])->group(function () {
     Route::get('/dias-feriados', [DiaFeriadoController::class, 'index'])->name('dias-feriados.index');
 });
 
@@ -262,33 +293,35 @@ Route::group(['middleware' => ['permission:mantenedor de sedes']], function () {
 Route::group(['middleware' => ['permission:mantenedor de configuracion']], function () {
     Route::get('/configuracion', [ConfiguracionController::class, 'index'])->name('configuracion.index');
     Route::post('/configuracion', [ConfiguracionController::class, 'store'])->name('configuracion.store');
+    Route::post('/configuracion/guardar-general', [ConfiguracionController::class, 'guardarGeneral'])->name('configuracion.guardar-general');
+    Route::delete('/configuracion/eliminar-logo/{id_sede}', [ConfiguracionController::class, 'eliminarLogo'])->name('configuracion.eliminar-logo');
     Route::get('/configuracion/{id}/edit', [ConfiguracionController::class, 'edit'])->name('configuracion.edit');
     Route::put('/configuracion/{id}', [ConfiguracionController::class, 'update'])->name('configuracion.update');
     Route::delete('/configuracion/{id}', [ConfiguracionController::class, 'destroy'])->name('configuracion.destroy');
 });
 
 Route::group(['middleware' => ['permission:mantenedor de escuelas']], function () {
-    Route::get('/escuelas', [\App\Http\Controllers\EscuelaController::class, 'index'])->name('escuelas.index');
-    Route::post('/escuelas', [\App\Http\Controllers\EscuelaController::class, 'store'])->name('escuelas.store');
-    Route::get('/escuelas/{id}/edit', [\App\Http\Controllers\EscuelaController::class, 'edit'])->name('escuelas.edit');
-    Route::put('/escuelas/{id}', [\App\Http\Controllers\EscuelaController::class, 'update'])->name('escuelas.update');
-    Route::delete('/escuelas/{id}', [\App\Http\Controllers\EscuelaController::class, 'destroy'])->name('escuelas.destroy');
+    Route::get('/escuelas', [EscuelaController::class, 'index'])->name('escuelas.index');
+    Route::post('/escuelas', [EscuelaController::class, 'store'])->name('escuelas.store');
+    Route::get('/escuelas/{id}/edit', [EscuelaController::class, 'edit'])->name('escuelas.edit');
+    Route::put('/escuelas/{id}', [EscuelaController::class, 'update'])->name('escuelas.update');
+    Route::delete('/escuelas/{id}', [EscuelaController::class, 'destroy'])->name('escuelas.destroy');
 });
 
 Route::group(['middleware' => ['permission:mantenedor de jefes de carrera']], function () {
-    Route::get('/jefes-carrera', [\App\Http\Controllers\JefeCarreraController::class, 'index'])->name('jefes-carrera.index');
-    Route::post('/jefes-carrera', [\App\Http\Controllers\JefeCarreraController::class, 'store'])->name('jefes-carrera.store');
-    Route::get('/jefes-carrera/{id}/edit', [\App\Http\Controllers\JefeCarreraController::class, 'edit'])->name('jefes-carrera.edit');
-    Route::put('/jefes-carrera/{id}', [\App\Http\Controllers\JefeCarreraController::class, 'update'])->name('jefes-carrera.update');
-    Route::delete('/jefes-carrera/{id}', [\App\Http\Controllers\JefeCarreraController::class, 'destroy'])->name('jefes-carrera.destroy');
+    Route::get('/jefes-carrera', [JefeCarreraController::class, 'index'])->name('jefes-carrera.index');
+    Route::post('/jefes-carrera', [JefeCarreraController::class, 'store'])->name('jefes-carrera.store');
+    Route::get('/jefes-carrera/{id}/edit', [JefeCarreraController::class, 'edit'])->name('jefes-carrera.edit');
+    Route::put('/jefes-carrera/{id}', [JefeCarreraController::class, 'update'])->name('jefes-carrera.update');
+    Route::delete('/jefes-carrera/{id}', [JefeCarreraController::class, 'destroy'])->name('jefes-carrera.destroy');
 });
 
 Route::group(['middleware' => ['permission:mantenedor de asistentes academicos']], function () {
-    Route::get('/asistentes-academicos', [\App\Http\Controllers\AsistenteAcademicoController::class, 'index'])->name('asistentes-academicos.index');
-    Route::post('/asistentes-academicos', [\App\Http\Controllers\AsistenteAcademicoController::class, 'store'])->name('asistentes-academicos.store');
-    Route::get('/asistentes-academicos/{id}/edit', [\App\Http\Controllers\AsistenteAcademicoController::class, 'edit'])->name('asistentes-academicos.edit');
-    Route::put('/asistentes-academicos/{id}', [\App\Http\Controllers\AsistenteAcademicoController::class, 'update'])->name('asistentes-academicos.update');
-    Route::delete('/asistentes-academicos/{id}', [\App\Http\Controllers\AsistenteAcademicoController::class, 'destroy'])->name('asistentes-academicos.destroy');
+    Route::get('/asistentes-academicos', [AsistenteAcademicoController::class, 'index'])->name('asistentes-academicos.index');
+    Route::post('/asistentes-academicos', [AsistenteAcademicoController::class, 'store'])->name('asistentes-academicos.store');
+    Route::get('/asistentes-academicos/{id}/edit', [AsistenteAcademicoController::class, 'edit'])->name('asistentes-academicos.edit');
+    Route::put('/asistentes-academicos/{id}', [AsistenteAcademicoController::class, 'update'])->name('asistentes-academicos.update');
+    Route::delete('/asistentes-academicos/{id}', [AsistenteAcademicoController::class, 'destroy'])->name('asistentes-academicos.destroy');
 });
 
 Route::group(['middleware' => ['permission:mantenedor de facultades']], function () {
@@ -347,7 +380,8 @@ Route::group(['middleware' => ['permission:mantenedor de pisos']], function () {
 
 Route::group(['middleware' => ['auth', 'permission:mantenedor de mapas']], function () {
     Route::get('/mapas', [MapasController::class, 'index'])->name('mapas.index');
-    Route::get('/mapas/add', [MapasController::class, 'add'])->name('mapas.add');
+    Route::get('/mapas/create', [MapasController::class, 'create'])->name('mapas.create');
+    Route::get('/mapas/add', [MapasController::class, 'create'])->name('mapas.add');
     Route::post('/mapas/store', [MapasController::class, 'store'])->name('mapas.store');
     Route::get('/mapas/{id}/edit', [MapasController::class, 'edit'])->name('mapas.edit');
     Route::put('/mapas/{id}', [MapasController::class, 'update'])->name('mapas.update');
@@ -376,13 +410,24 @@ Route::group(['middleware' => ['permission:mantenedor de espacios']], function (
 });
 
 Route::group(['middleware' => ['permission:mantenedor de reservas']], function () {
+    Route::get('/reservas/export-excel', [ReservasController::class, 'exportExcel'])->name('reservas.export-excel');
     Route::get('/reservas', [ReservasController::class, 'index'])->name('reservas.index');
     Route::get('/reservas/create', [ReservasController::class, 'create'])->name('reservas.add');
     Route::post('/reservas', [ReservasController::class, 'store'])->name('reservas.store');
+    Route::get('/reservas/{id_reserva}/comprobante', [ReservasController::class, 'descargarComprobante'])->name('reservas.comprobante');
     Route::get('/reservas/{id_reserva}/edit', [ReservasController::class, 'edit'])->name('reservas.edit');
     Route::put('/reservas/{id_reserva}', [ReservasController::class, 'update'])->name('reservas.update');
     Route::delete('/reservas/{id_reserva}', [ReservasController::class, 'destroy'])->name('reservas.delete');
     Route::get('/espacios-disponibles', [ReservasController::class, 'getEspaciosDisponibles']);
+
+    // Registro administrativo de entrada/salida en nombre de un docente
+    Route::post('/reservas/{id}/admin-entrada', [ApiReservaController::class, 'registrarEntradaAdmin'])->name('reservas.admin.entrada');
+    Route::post('/reservas/{id}/admin-salida', [ApiReservaController::class, 'registrarSalidaAdmin'])->name('reservas.admin.salida');
+});
+
+// Solicitudes y Reservas (Reporte de Ocupación de Reservas de Docentes y Externos)
+Route::group(['middleware' => ['auth', 'role_or_permission:Administrador|Supervisor|Director|Estudiante en Práctica|reportes|mantenedor de reservas']], function () {
+    Route::get('/solicitudes-reservas', [ReservasController::class, 'solicitudesReservas'])->name('solicitudes-reservas.index');
 });
 
 Route::group(['middleware' => ['permission:mantenedor de asignaturas']], function () {
@@ -401,6 +446,11 @@ Route::group(['middleware' => ['permission:mantenedor de carga de datos']], func
     Route::get('/data/download/{id}', [DataLoadController::class, 'download'])->name('data.download');
     Route::get('/data/progress/{id}', [DataLoadController::class, 'progress'])->name('data.progress');
     Route::post('/data/limpiar', [DataLoadController::class, 'limpiarPeriodo'])->name('data.limpiar');
+
+    // Carga Masiva de Estudiantes (Superadmin / Administrador)
+    Route::get('/estudiantes/carga-masiva', [\App\Http\Controllers\EstudianteCargaMasivaController::class, 'index'])->name('estudiantes.carga-masiva.index');
+    Route::post('/estudiantes/carga-masiva', [\App\Http\Controllers\EstudianteCargaMasivaController::class, 'procesar'])->name('estudiantes.carga-masiva.procesar');
+    Route::get('/estudiantes/carga-masiva/plantilla', [\App\Http\Controllers\EstudianteCargaMasivaController::class, 'descargarPlantilla'])->name('estudiantes.carga-masiva.plantilla');
 });
 
 Route::middleware('auth')->group(function () {
@@ -408,8 +458,8 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
 });
 
-// Monitoreo de espacios - Todos los roles
-Route::group(['middleware' => ['auth', 'session.timeout', 'permission:monitoreo de espacios']], function () {
+// Monitoreo de espacios - Todos los roles autorizados
+Route::group(['middleware' => ['auth', 'session.timeout', 'role_or_permission:Administrador|Supervisor|Director|monitoreo de espacios']], function () {
     Route::get('/plano-digital', [PlanoDigitalController::class, 'index'])->name('plano.index');
     Route::get('/plano-digital/{id}', [PlanoDigitalController::class, 'show'])->name('plano.show');
     Route::get('/plano/{id}/bloques', [PlanoDigitalController::class, 'bloques'])->name('plano.bloques');
@@ -441,9 +491,28 @@ Route::prefix('reportes')->middleware(['auth', 'permission:reportes'])->group(fu
     Route::get('uso-auditorio', [ReportController::class, 'usoAuditorio'])->name('reportes.uso-auditorio');
     Route::get('uso-auditorio/datos-historicos', [ReportController::class, 'getHistoricoAuditorio'])->name('reportes.uso-auditorio.historico');
     Route::get('uso-auditorio/export/{format}', [ReportController::class, 'exportUsoAuditorio'])->name('reportes.uso-auditorio.export');
+
+    // Histórico de Ocupación Semanal
+    Route::get('ocupacion-semanal', [OcupacionHistoricoController::class, 'index'])->name('reportes.ocupacion-semanal.index');
+    Route::get('ocupacion-semanal/export/{id}/{format}', [OcupacionHistoricoController::class, 'export'])->name('reportes.ocupacion-semanal.export');
+    Route::post('ocupacion-semanal/generar', [OcupacionHistoricoController::class, 'generarManual'])->name('reportes.ocupacion-semanal.generar');
+
+    // Auditoría de Clases y Justificaciones
+    Route::get('auditoria-clases', [AuditoriaClaseController::class, 'index'])->name('reportes.auditoria-clases.index');
+    Route::get('auditoria-clases/export/{format}', [AuditoriaClaseController::class, 'export'])->name('reportes.auditoria-clases.export');
+    Route::get('auditoria-clases/historial/{claseId}', [AuditoriaClaseController::class, 'historialAjax'])->name('reportes.auditoria-clases.historial');
+
+    // Auditoría de Reagendamientos
+    Route::get('auditoria-reagendamientos', [AuditoriaClaseController::class, 'reagendamientos'])->name('reportes.auditoria-reagendamientos.index');
+    Route::get('auditoria-reagendamientos/export/{format}', [AuditoriaClaseController::class, 'exportReagendamientos'])->name('reportes.auditoria-reagendamientos.export');
+
+    // Reporte de Cumplimiento de Clases por Escuela / Área Académica
+    Route::get('cumplimiento-escuelas', [ReportController::class, 'cumplimientoEscuelas'])->name('reportes.cumplimiento-escuelas');
+    Route::get('cumplimiento-escuelas/export/{format}', [ReportController::class, 'exportCumplimientoEscuelas'])->name('reportes.cumplimiento-escuelas.export');
 });
 
 require __DIR__ . '/auth.php';
+require __DIR__ . '/docente.php';
 
 // Rutas para Acciones Rápidas (Mantenedores)
 Route::middleware(['auth', 'tenant'])->prefix('quick-actions')->name('quick-actions.')->group(function () {
@@ -451,13 +520,24 @@ Route::middleware(['auth', 'tenant'])->prefix('quick-actions')->name('quick-acti
     Route::get('/crear-reserva', [QuickActionsController::class, 'crearReserva'])->name('crear-reserva');
     Route::get('/gestionar-reservas', [QuickActionsController::class, 'gestionarReservas'])->name('gestionar-reservas');
     Route::get('/gestionar-espacios', [QuickActionsController::class, 'gestionarEspacios'])->name('gestionar-espacios');
+    Route::get('/gestionar-salas-estudio', [QuickActionsController::class, 'gestionarSalasEstudio'])->name('gestionar-salas-estudio');
+    Route::get('/api/reservas-salas-estudio', [QuickActionsController::class, 'getReservasSalasEstudio'])->name('api.reservas-salas-estudio');
+    Route::post('/api/sala-estudio/procesar-escaneo', [QuickActionsController::class, 'procesarEscaneoSalaEstudio'])->name('api.sala-estudio.procesar-escaneo');
+    Route::post('/api/sala-estudio/verificar-notificaciones', [QuickActionsController::class, 'verificarNotificacionesSalasEstudio'])->name('api.sala-estudio.verificar-notificaciones');
 
     // API endpoints para quick actions
     Route::get('/dashboard-data', [QuickActionsController::class, 'getDashboardData'])->name('dashboard-data');
     Route::get('/api/espacios', [QuickActionsController::class, 'getEspacios'])->name('api.espacios');
     Route::post('/api/espacios/liberacion-masiva', [QuickActionsController::class, 'liberacionMasiva'])->name('api.espacios.liberacion-masiva');
-    Route::get('/api/reservas', [QuickActionsController::class, 'getReservas'])->name('api.reservas');
 
+    // Fallas e incidencias en espacios (trazabilidad de Mantenimiento)
+    Route::get('/incidencias', [IncidenciaEspacioController::class, 'index'])->name('incidencias.index');
+    Route::get('/incidencias/export/{format}', [IncidenciaEspacioController::class, 'export'])->whereIn('format', ['excel', 'xlsx', 'pdf'])->name('incidencias.export');
+    Route::post('/api/incidencias', [IncidenciaEspacioController::class, 'store'])->name('api.incidencias.store');
+    Route::get('/api/incidencias/{id}', [IncidenciaEspacioController::class, 'show'])->whereNumber('id')->name('api.incidencias.show');
+    Route::put('/api/incidencias/{id}/estado', [IncidenciaEspacioController::class, 'cambiarEstado'])->whereNumber('id')->name('api.incidencias.estado');
+    Route::post('/api/incidencias/{id}/comentarios', [IncidenciaEspacioController::class, 'comentar'])->whereNumber('id')->name('api.incidencias.comentar');
+    Route::get('/api/reservas', [QuickActionsController::class, 'getReservas'])->name('api.reservas');
 
     // API para buscar personas por RUN (autocompletado)
     Route::get('/api/buscar-personas', [QuickActionsController::class, 'buscarPersonas'])->name('api.buscar-personas');
@@ -480,6 +560,9 @@ Route::middleware(['auth', 'tenant'])->prefix('quick-actions')->name('quick-acti
     // API para cambiar estado de reserva
     Route::put('/api/reserva/{id}/estado', [QuickActionsController::class, 'cambiarEstadoReserva'])->name('quick-actions.api.cambiar-estado-reserva');
 
+    // API para cancelar/eliminar definitivamente una reserva
+    Route::delete('/api/reserva/{id}', [QuickActionsController::class, 'eliminarReserva'])->name('quick-actions.api.eliminar-reserva');
+
     // Ruta para editar reserva
     Route::get('/editar-reserva/{id}', [QuickActionsController::class, 'editarReserva'])->name('editar-reserva');
     Route::put('/api/reserva/{id}', [QuickActionsController::class, 'actualizarReserva'])->name('api.actualizar-reserva');
@@ -493,4 +576,3 @@ Route::middleware(['auth', 'tenant'])->prefix('quick-actions')->name('quick-acti
 Route::get('/csrf-token', function () {
     return response()->json(['token' => csrf_token()]);
 });
-

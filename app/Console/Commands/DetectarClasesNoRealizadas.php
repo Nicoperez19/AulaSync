@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Helpers\SemesterHelper;
+use App\Helpers\ModulosHelper;
 use App\Models\ClaseNoRealizada;
 use App\Models\Notificacion;
 use App\Models\Planificacion_Asignatura;
@@ -22,6 +23,9 @@ class DetectarClasesNoRealizadas extends Command
      * @var string
      */
     protected $signature = 'clases:detectar-no-realizadas 
+                            {--fecha= : Fecha específica a evaluar (formato YYYY-MM-DD)}
+                            {--desde= : Fecha inicio para rango (YYYY-MM-DD)}
+                            {--hasta= : Fecha fin para rango (YYYY-MM-DD)}
                             {--force : Forzar detección ignorando el tiempo de gracia}
                             {--dry-run : Solo mostrar qué se detectaría sin registrar}';
 
@@ -38,102 +42,15 @@ class DetectarClasesNoRealizadas extends Command
     const TIEMPO_GRACIA_MINUTOS = 15;
 
     /**
-     * Horarios de módulos
+     * Horarios de módulos centralizados en ModulosHelper
      */
-    private $horariosModulos = [
-        'lunes' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'martes' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'miercoles' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'jueves' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'viernes' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'sabado' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-        ],
-    ];
+    protected $horariosModulos = [];
+
+    public function __construct()
+    {
+        parent::__construct();
+        $this->horariosModulos = ModulosHelper::getHorariosModulos();
+    }
 
     /**
      * Execute the console command.
@@ -143,43 +60,65 @@ class DetectarClasesNoRealizadas extends Command
         $this->info('Iniciando detección de clases no realizadas...');
         $this->info('Tiempo de gracia: ' . self::TIEMPO_GRACIA_MINUTOS . ' minutos');
 
-        $hoy = Carbon::now();
-        $diaActual = strtolower($hoy->locale('es')->isoFormat('dddd'));
-        $horaActual = $hoy->format('H:i:s');
-        $fechaActual = $hoy->toDateString();
+        $fechaEspecifica = $this->option('fecha');
+        $desde = $this->option('desde');
+        $hasta = $this->option('hasta');
 
-        // Normalizar día
-        $diaKey = $this->normalizarDia($diaActual);
-        
-        // Solo ejecutar en días laborales
-        if ($diaActual === 'domingo') {
-            $this->info('Hoy es domingo, no se ejecuta la detección.');
-            return 0;
+        $fechasAProcesar = [];
+        if ($fechaEspecifica) {
+            $fechasAProcesar[] = Carbon::parse($fechaEspecifica);
+        } elseif ($desde && $hasta) {
+            $curr = Carbon::parse($desde);
+            $end = Carbon::parse($hasta);
+            while ($curr <= $end) {
+                $fechasAProcesar[] = $curr->copy();
+                $curr->addDay();
+            }
+        } else {
+            $fechasAProcesar[] = Carbon::now();
         }
 
-        // Verificar si hay horarios para este día
-        if (!isset($this->horariosModulos[$diaKey])) {
-            $this->info("No hay horarios definidos para el día: $diaKey");
-            return 0;
-        }
-
-        // Obtener el período actual
         $periodo = SemesterHelper::getCurrentPeriod();
         $this->info("Período académico: $periodo");
-        $this->info("Día: $diaActual ($diaKey), Hora actual: $horaActual");
-
-        // Mapear el día a su prefijo
-        $prefijoDia = $this->obtenerPrefijoDia($diaActual);
-        if (!$prefijoDia) {
-            $this->error('No se pudo determinar el prefijo del día.');
-            return 1;
-        }
-
-        // Obtener todos los tenants
         $tenants = Tenant::all();
-        
-        foreach ($tenants as $tenant) {
-            $this->procesarTenant($tenant, $diaKey, $prefijoDia, $periodo, $fechaActual);
+
+        foreach ($fechasAProcesar as $fechaObj) {
+            $diaActual = strtolower($fechaObj->locale('es')->isoFormat('dddd'));
+            $diaKey = $this->normalizarDia($diaActual);
+            $fechaActual = $fechaObj->toDateString();
+            $esHoy = $fechaObj->isToday();
+
+            // Si es un día pasado o se especificó --force, evaluar todos los módulos del día
+            if (!$esHoy || $this->option('force')) {
+                $horaActual = '23:59:59';
+            } else {
+                $horaActual = Carbon::now()->format('H:i:s');
+            }
+
+            // Solo ejecutar en días laborales (lunes a sábado)
+            if ($diaActual === 'domingo') {
+                $this->info("Fecha $fechaActual es domingo, se omite.");
+                continue;
+            }
+
+            // Verificar si hay horarios para este día
+            if (!isset($this->horariosModulos[$diaKey])) {
+                $this->info("No hay horarios definidos para el día: $diaKey ($fechaActual)");
+                continue;
+            }
+
+            // Mapear el día a su prefijo
+            $prefijoDia = $this->obtenerPrefijoDia($diaActual);
+            if (!$prefijoDia) {
+                $this->error("No se pudo determinar el prefijo del día: $diaActual ($fechaActual)");
+                continue;
+            }
+
+            $this->info("Procesando fecha: $fechaActual | Día: $diaActual ($diaKey) | Hora límite: $horaActual");
+
+            foreach ($tenants as $tenant) {
+                $this->procesarTenant($tenant, $diaKey, $prefijoDia, $periodo, $fechaActual, $horaActual);
+            }
         }
 
         return 0;
@@ -188,7 +127,7 @@ class DetectarClasesNoRealizadas extends Command
     /**
      * Procesar detección para un tenant específico
      */
-    private function procesarTenant($tenant, $diaKey, $prefijoDia, $periodo, $fechaActual)
+    private function procesarTenant($tenant, $diaKey, $prefijoDia, $periodo, $fechaActual, $horaActual = null)
     {
         try {
             // Establecer este tenant como el actual
@@ -196,8 +135,10 @@ class DetectarClasesNoRealizadas extends Command
 
             $this->info("Procesando tenant: {$tenant->name} ({$tenant->database})");
 
-            $hoy = Carbon::now();
-            $horaActual = $hoy->format('H:i:s');
+            if (!$horaActual) {
+                $hoy = Carbon::now();
+                $horaActual = $hoy->format('H:i:s');
+            }
 
             // Verificar si hoy es feriado o día sin actividad para este tenant
             if (\App\Models\DiaFeriado::esFeriado($fechaActual)) {
@@ -215,8 +156,10 @@ class DetectarClasesNoRealizadas extends Command
 
             $this->info("  [{$tenant->database}] Módulos a verificar: " . implode(', ', $modulosParaVerificar));
 
-            // Obtener planificaciones de los módulos a verificar
-            $planificaciones = $this->obtenerPlanificacionesModulos($prefijoDia, $modulosParaVerificar, $periodo);
+            // Obtener planificaciones de los módulos a verificar solo si la programación académica está vigente
+            $planificaciones = \App\Helpers\SemesterHelper::estaProgramacionAcademicaVigente($fechaActual, $periodo)
+                ? $this->obtenerPlanificacionesModulos($prefijoDia, $modulosParaVerificar, $periodo)
+                : collect();
 
             $clasesNoRealizadasDetectadas = 0;
             $atrasosDetectados = 0;
@@ -249,54 +192,90 @@ class DetectarClasesNoRealizadas extends Command
                 // Variable $yaRegistrada global eliminada para permitir evaluación por módulo.
                 // Anteriormente, si un módulo estaba registrado, omitía todo el bloque.
 
-                // Obtener hora de inicio del primer módulo de esta clase
+                // Obtener hora de inicio del primer módulo y término del último módulo de esta clase
                 $primerModuloNum = $this->obtenerNumeroModulo($primerModulo->id_modulo);
+                $ultimoModulo = $modulosClase->sortBy(fn ($m) => $this->obtenerNumeroModulo($m->id_modulo))->last();
+                $ultimoModuloNum = $this->obtenerNumeroModulo($ultimoModulo->id_modulo);
                 $horaInicioClase = $this->horariosModulos[$diaKey][$primerModuloNum]['inicio'] ?? null;
+                $horaFinClase = $this->horariosModulos[$diaKey][$ultimoModuloNum]['fin'] ?? null;
 
-                if (!$horaInicioClase) {
+                if (!$horaInicioClase || !$horaFinClase) {
                     continue;
                 }
 
-                // Calcular hora límite (inicio + 15 minutos)
-                $horaLimite = Carbon::parse($fechaActual . ' ' . $horaInicioClase)
-                    ->addMinutes(self::TIEMPO_GRACIA_MINUTOS)
+                $margenMinutos = \App\Helpers\ModulosHelper::getMargenIngresoMinutos($primerModulo->id_modulo);
+                $horaInicioCarbon = Carbon::parse($fechaActual . ' ' . $horaInicioClase);
+                $horaFinCarbon = Carbon::parse($fechaActual . ' ' . $horaFinClase);
+                $margenInicioCarbon = $horaInicioCarbon->copy()->subMinutes($margenMinutos);
+                // Calcular hora límite (inicio + margen de ingreso)
+                $horaLimite = $horaInicioCarbon->copy()
+                    ->addMinutes($margenMinutos)
                     ->format('H:i:s');
 
-                // Obtener el último módulo de la clase para saber la hora de término
-                $ultimoModulo = $modulosClase->sortBy(function($p) {
-                    $parts = explode('.', $p->id_modulo);
-                    return isset($parts[1]) ? (int)$parts[1] : 0;
-                })->last();
-                $ultimoModuloNum = $this->obtenerNumeroModulo($ultimoModulo->id_modulo);
-                $horaFinClase = $this->horariosModulos[$diaKey][$ultimoModuloNum]['fin'] ?? null;
-                
-                // Margen de 40 minutos para el primer módulo del día (08:10), 15 minutos para los demás
-                $minutosMargen = ($horaInicioClase === '08:10:00') ? 40 : 15;
-                $horaInicioConMargen = Carbon::parse($horaInicioClase)->subMinutes($minutosMargen)->format('H:i:s');
+                // Normalizar el RUN del profesor para la comparación
+                $runLimpio = $runProfesor;
+                if ($runProfesor && str_contains($runProfesor, '-')) {
+                    $parts = explode('-', $runProfesor);
+                    $runLimpio = $parts[0];
+                }
+                $runLimpio = preg_replace('/[^0-9]/', '', $runLimpio);
 
-                // Verificar si el profesor tiene reserva activa en el espacio esperado
-                $reserva = Reserva::where('fecha_reserva', $fechaActual)
-                    ->where('id_espacio', $primerModulo->id_espacio)
-                    ->where('run_profesor', $runProfesor)
+                // Verificar si el profesor tiene reserva en la ventana horaria de ESTA clase (y no de otra clase del mismo día)
+                $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($primerModulo->id_espacio, $tenant->sede_id ?? null);
+                $candidatas = Reserva::where('fecha_reserva', $fechaActual)
+                    ->whereIn('id_espacio', $espaciosEquiv)
+                    ->where(function($q) use ($runProfesor, $runLimpio) {
+                        $q->where('run_profesor', $runProfesor)
+                          ->orWhere('run_solicitante', $runProfesor)
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', ''), 'K', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', ''), 'K', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', ''), 'k', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', ''), 'k', '') = ?", [$runLimpio]);
+                    })
                     ->whereIn('estado', ['activa', 'finalizada'])
                     ->whereNotNull('hora')
-                    ->where(function($q) use ($horaInicioConMargen, $horaFinClase) {
-                        $q->where('hora', '>=', $horaInicioConMargen);
-                        if ($horaFinClase) {
-                            $q->where('hora', '<=', $horaFinClase);
-                        }
-                    })
-                    ->first();
+                    ->orderByRaw("CASE WHEN estado = 'activa' THEN 0 ELSE 1 END")
+                    ->orderByDesc('id_reserva')
+                    ->get();
+
+                $reserva = $candidatas->first(function ($r) use ($primerModulo, $primerModuloNum, $ultimoModuloNum, $horaInicioCarbon, $horaFinCarbon, $margenInicioCarbon, $fechaActual) {
+                    if ($primerModulo->id_asignatura && !empty($r->id_asignatura) && (string) $r->id_asignatura !== (string) $primerModulo->id_asignatura) {
+                        return false;
+                    }
+
+                    $horaAcceso = Carbon::parse($fechaActual . ' ' . $r->hora);
+                    $horaSalidaTemp = $r->hora_salida ? Carbon::parse($fechaActual . ' ' . $r->hora_salida) : null;
+
+                    $ingresoDirecto = ($horaAcceso->gte($margenInicioCarbon) && $horaAcceso->lte($horaFinCarbon));
+
+                    if ($r->estado === 'finalizada' && $horaSalidaTemp && $horaSalidaTemp->lte($horaInicioCarbon) && !$ingresoDirecto) {
+                        return false;
+                    }
+
+                    $cubrePorModulo = !empty($r->modulo_inicio) && !empty($r->modulo_fin)
+                        && (int) $r->modulo_inicio <= $ultimoModuloNum
+                        && (int) $r->modulo_fin >= $primerModuloNum;
+
+                    $finEfectivo = $horaSalidaTemp;
+                    if (!$finEfectivo || $finEfectivo->lte($horaAcceso)) {
+                        $cantModulos = max(1, (int) ($r->modulos ?? 1));
+                        $finEfectivo = $horaAcceso->copy()->addMinutes(max(110, $cantModulos * 55));
+                    }
+                    $ingresoPrevio = $horaAcceso->lt($margenInicioCarbon) && $finEfectivo->gte($horaInicioCarbon);
+
+                    return $ingresoDirecto || $ingresoPrevio || $cubrePorModulo;
+                });
 
                 if ($reserva) {
                     // El profesor SÍ hizo la reserva/registro
                     $horaEntrada = $reserva->hora;
+                    $minutosAtraso = 0;
 
                     // Verificar si llegó con atraso (después de los 15 minutos)
                     if ($horaEntrada > $horaLimite) {
                         $minutosAtraso = Carbon::parse($horaInicioClase)->diffInMinutes(Carbon::parse($horaEntrada));
                     
-                    // Registrar atraso si existe la tabla
+                        // Registrar atraso si existe la tabla
                         $this->registrarAtraso($primerModulo, $runProfesor, $fechaActual, $horaEntrada, $minutosAtraso, $periodo);
                         $atrasosDetectados++;
                         
@@ -308,6 +287,28 @@ class DetectarClasesNoRealizadas extends Command
                         ));
                     } else {
                         $clasesRealizadas++;
+                    }
+
+                    // Registrar cada módulo de la clase como REALIZADA / REGISTRADA
+                    if (!$this->option('dry-run')) {
+                        foreach ($modulosClase as $modulo) {
+                            ClaseNoRealizada::updateOrCreate(
+                                [
+                                    'id_asignatura' => $modulo->id_asignatura,
+                                    'id_espacio' => $modulo->id_espacio,
+                                    'id_modulo' => $modulo->id_modulo,
+                                    'fecha_clase' => $fechaActual,
+                                    'run_profesor' => $runProfesor,
+                                ],
+                                [
+                                    'periodo' => $periodo,
+                                    'motivo' => $minutosAtraso > 0 ? "Clase realizada con atraso de {$minutosAtraso} min" : "Clase realizada (ingreso a las {$horaEntrada})",
+                                    'observaciones' => "Profesor registró ingreso a las {$horaEntrada}",
+                                    'estado' => 'realizada',
+                                    'hora_deteccion' => $fechaActual === Carbon::today()->toDateString() ? now() : Carbon::parse($fechaActual . ' ' . $horaEntrada),
+                                ]
+                            );
+                        }
                     }
 
                     // Verificar retiros anticipados si la reserva está finalizada
@@ -324,10 +325,29 @@ class DetectarClasesNoRealizadas extends Command
                                 ->where('id_espacio', $modulo->id_espacio)
                                 ->where('id_modulo', $modulo->id_modulo)
                                 ->where('fecha_clase', $fechaActual)
+                                ->where('run_profesor', $runProfesor)
                                 ->exists();
 
                             if ($yaRegistrada) {
                                 continue; // Ya fue procesada
+                            }
+
+                            // Si esta clase ya fue reagendada (la CNR original se movió a la nueva fecha),
+                            // no volver a crear una CNR "no_realizada" en la fecha original.
+                            $yaReagendada = \App\Models\RecuperacionClase::where('run_profesor', $runProfesor)
+                                ->where('id_asignatura', $modulo->id_asignatura)
+                                ->whereDate('fecha_clase_original', $fechaActual)
+                                ->where(function ($q) use ($modulo) {
+                                    $q->where('id_modulo_original', $modulo->id_modulo)
+                                      ->orWhere('id_modulo_original', 'like', $modulo->id_modulo . ',%')
+                                      ->orWhere('id_modulo_original', 'like', '%,' . $modulo->id_modulo)
+                                      ->orWhere('id_modulo_original', 'like', '%,' . $modulo->id_modulo . ',%');
+                                })
+                                ->where('estado', '!=', 'obviada')
+                                ->exists();
+
+                            if ($yaReagendada) {
+                                continue; // Clase reagendada: queda pendiente de recuperación
                             }
 
                             $claseNoRealizada = ClaseNoRealizada::registrarClaseNoRealizada([
@@ -338,7 +358,7 @@ class DetectarClasesNoRealizadas extends Command
                                 'fecha_clase' => $fechaActual,
                                 'periodo' => $periodo,
                                 'motivo' => 'No se registró ingreso del profesor después de ' . self::TIEMPO_GRACIA_MINUTOS . ' minutos (detección automática)',
-                                'hora_deteccion' => now(),
+                                'hora_deteccion' => $fechaActual === Carbon::today()->toDateString() ? now() : Carbon::parse($fechaActual . ' 23:59:59'),
                             ]);
 
                             if ($claseNoRealizada && $claseNoRealizada->wasRecentlyCreated) {
@@ -367,9 +387,13 @@ class DetectarClasesNoRealizadas extends Command
 
         } catch (\Exception $e) {
             $this->error("Error procesando tenant {$tenant->database}: " . $e->getMessage());
-            Log::error("Error en DetectarClasesNoRealizadas para tenant {$tenant->database}: " . $e->getMessage(), [
-                'trace' => $e->getTraceAsString()
-            ]);
+            try {
+                Log::error("Error en DetectarClasesNoRealizadas para tenant {$tenant->database}: " . $e->getMessage(), [
+                    'trace' => $e->getTraceAsString()
+                ]);
+            } catch (\Throwable $logEx) {
+                // Ignorar errores de log — no bloquear el flujo por permisos de archivo
+            }
         }
     }
 
@@ -401,12 +425,14 @@ class DetectarClasesNoRealizadas extends Command
             $horaRequerida = Carbon::parse($horaFinModulo)->subMinutes($toleranciaMinutos)->format('H:i:s');
 
             // Si la hora de salida es menor a la hora requerida, este módulo no se realizó completamente
-            if ($horaSalida < $horaRequerida) {
+            $minutosAntes = Carbon::parse($horaSalida)->diffInMinutes(Carbon::parse($horaRequerida));
+            if ($horaSalida < $horaRequerida && $minutosAntes >= 5) {
                 // Verificar si ya está registrado este módulo específico
                 $yaRegistrado = ClaseNoRealizada::where('id_asignatura', $modulo->id_asignatura)
                     ->where('id_espacio', $modulo->id_espacio)
                     ->where('id_modulo', $modulo->id_modulo)
                     ->where('fecha_clase', $fechaActual)
+                    ->where('run_profesor', $runProfesor)
                     ->exists();
 
                 if (!$yaRegistrado) {
@@ -442,10 +468,26 @@ class DetectarClasesNoRealizadas extends Command
         $modulos = [];
         $horariosDelDia = $this->horariosModulos[$diaKey] ?? [];
 
+        // Obtener prefijo del día a partir de diaKey
+        $mapaPrefijos = [
+            'lunes' => 'LU',
+            'martes' => 'MA',
+            'miercoles' => 'MI',
+            'miércoles' => 'MI',
+            'jueves' => 'JU',
+            'viernes' => 'VI',
+            'sabado' => 'SA',
+            'sábado' => 'SA',
+        ];
+        $prefijoDia = $mapaPrefijos[$diaKey] ?? 'LU';
+
         foreach ($horariosDelDia as $numModulo => $horario) {
-            // Calcular hora límite: inicio + tiempo de gracia
+            $idModulo = $prefijoDia . '.' . $numModulo;
+            $margenMinutos = \App\Helpers\ModulosHelper::getMargenIngresoMinutos($idModulo);
+
+            // Calcular hora límite: inicio + margen de ingreso
             $horaLimite = Carbon::parse($horario['inicio'])
-                ->addMinutes(self::TIEMPO_GRACIA_MINUTOS)
+                ->addMinutes($margenMinutos)
                 ->format('H:i:s');
 
             // Si la hora actual es mayor que la hora límite, incluir este módulo
@@ -547,17 +589,6 @@ class DetectarClasesNoRealizadas extends Command
      */
     private function normalizarDia($diaActual)
     {
-        $mapaDias = [
-            'lunes' => 'lunes',
-            'martes' => 'martes',
-            'miércoles' => 'miercoles',
-            'miercoles' => 'miercoles',
-            'jueves' => 'jueves',
-            'viernes' => 'viernes',
-            'sábado' => 'sabado',
-            'sabado' => 'sabado',
-        ];
-
-        return $mapaDias[strtolower($diaActual)] ?? strtolower($diaActual);
+        return \App\Helpers\ModulosHelper::normalizarDia($diaActual);
     }
 }

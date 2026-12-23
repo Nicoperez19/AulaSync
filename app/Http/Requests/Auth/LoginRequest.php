@@ -8,9 +8,23 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use App\Traits\RunNormalizer;
 
 class LoginRequest extends FormRequest
 {
+    use RunNormalizer;
+
+    /**
+     * Prepare the data for validation.
+     */
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('run')) {
+            $this->merge([
+                'run' => $this->normalizeRun($this->run),
+            ]);
+        }
+    }
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -36,6 +50,14 @@ class LoginRequest extends FormRequest
         ];
     }
 
+    public function messages(): array
+    {
+        return [
+            'run.required' => 'Ingresa tu RUN.',
+            'password.required' => 'Ingresa tu contraseña.',
+        ];
+    }
+
     /**
      * Attempt to authenticate the request's credentials.
      *
@@ -48,8 +70,13 @@ class LoginRequest extends FormRequest
         if (! Auth::attempt($this->only('run', 'password'), $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());
 
+            $failedMessage = trans('auth.failed');
+            if ($failedMessage === 'auth.failed') {
+                $failedMessage = 'El usuario o la contraseña ingresada son incorrectos.';
+            }
+
             throw ValidationException::withMessages([
-                'run' => trans('auth.failed'),
+                'run' => $failedMessage,
             ]);
         }
 

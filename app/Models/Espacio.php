@@ -22,10 +22,29 @@ class Espacio extends Model
         'piso_id',
         'tipo_espacio',
         'estado',
+        'es_externo',
         'qr_espacio',
         'puestos_disponibles',
         'capacidad_maxima'
     ];
+
+    protected $casts = [
+        'es_externo' => 'boolean',
+    ];
+
+    public function esEspacioExterno(): bool
+    {
+        if ($this->es_externo) {
+            return true;
+        }
+        $texto = mb_strtolower(($this->id_espacio ?? '') . ' ' . ($this->nombre_espacio ?? '') . ' ' . ($this->tipo_espacio ?? ''), 'UTF-8');
+        foreach (['externo', 'terreno', 'udec', 'pista', 'gimnasio', 'cancha', 'complejo deportivo', 'estadio'] as $kw) {
+            if (str_contains($texto, $kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /**
      * Obtener la capacidad utilizada del espacio
@@ -53,6 +72,17 @@ class Espacio extends Model
     public function reservas()
     {
         return $this->hasMany(Reserva::class, 'id_espacio', 'id_espacio');
+    }
+
+    public function incidencias()
+    {
+        return $this->hasMany(IncidenciaEspacio::class, 'id_espacio', 'id_espacio');
+    }
+
+    /** Incidencias abiertas que mantienen el espacio fuera de servicio. */
+    public function incidenciasBloqueantesAbiertas()
+    {
+        return $this->incidencias()->abiertas()->bloqueantes();
     }
 
     public function piso()

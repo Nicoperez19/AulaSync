@@ -2,12 +2,15 @@
 namespace App\Http\Controllers;
 
 use App\Exports\AccesosExport;
+use App\Exports\CumplimientoEscuelasExport;
+use App\Services\TodasClasesService;
 use App\Helpers\SemesterHelper;
 use App\Models\AreaAcademica;
 use App\Models\Asignatura;
 use App\Models\Espacio;
 use App\Models\Piso;
 use App\Models\Planificacion_Asignatura;
+use App\Models\PlanificacionProfesorColaborador;
 use App\Models\Reserva;
 use App\Services\OccupancyService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -65,6 +68,14 @@ class ReportController extends Controller
             })
             ->get();
 
+        $planificacionesColab = PlanificacionProfesorColaborador::with(['modulo'])
+            ->whereHas('profesorColaborador', function ($q) use ($inicioMes, $finMes) {
+                $q->where('estado', 'activo')
+                  ->where('fecha_inicio', '<=', $finMes)
+                  ->where('fecha_termino', '>=', $inicioMes);
+            })
+            ->get();
+
         // Calcular horas de planificaciones para el mes
         for ($fecha = $inicioMes->copy(); $fecha->lte($finMes); $fecha->addDay()) {
             if (!$fecha->isWeekday() && !$fecha->isSaturday())
@@ -74,8 +85,19 @@ class ReportController extends Controller
             $planificacionesDia = $planificaciones->filter(function ($plan) use ($diaSemana) {
                 return $plan->modulo && strtolower($plan->modulo->dia) === $diaSemana;
             });
+            $planificacionesColabDia = $planificacionesColab->filter(function ($plan) use ($diaSemana) {
+                return $plan->modulo && strtolower($plan->modulo->dia) === $diaSemana;
+            });
 
             foreach ($planificacionesDia as $plan) {
+                if ($plan->modulo && $plan->modulo->hora_inicio && $plan->modulo->hora_termino) {
+                    $inicio = Carbon::parse($plan->modulo->hora_inicio);
+                    $fin = Carbon::parse($plan->modulo->hora_termino);
+                    $horas_planificaciones += $inicio->diffInHours($fin, true);
+                }
+            }
+
+            foreach ($planificacionesColabDia as $plan) {
                 if ($plan->modulo && $plan->modulo->hora_inicio && $plan->modulo->hora_termino) {
                     $inicio = Carbon::parse($plan->modulo->hora_inicio);
                     $fin = Carbon::parse($plan->modulo->hora_termino);
@@ -279,8 +301,12 @@ class ReportController extends Controller
         $diasDisponibles = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
         $tiposEspacioDisponibles = $tipos;
         $diaActual = strtolower(now()->locale('es')->isoFormat('dddd'));
-        if (!in_array($diaActual, $diasDisponibles))
+        $diaActualNormalizado = \App\Helpers\ModulosHelper::normalizarDia($diaActual);
+        if (!in_array($diaActualNormalizado, $diasDisponibles)) {
             $diaActual = 'lunes';
+        } else {
+            $diaActual = $diaActualNormalizado;
+        }
 
         $ocupacionHorarios = [];
         foreach ($tiposEspacioDisponibles as $tipo) {
@@ -291,7 +317,18 @@ class ReportController extends Controller
                         $ocupacionHorarios[$tipo][$dia][$moduloNum] = 0;
                         continue;
                     }
-                    $ocupados = Planificacion_Asignatura::where('id_modulo', $dia . '.' . $moduloNum)
+                    $prefijoDia = [
+                        'lunes' => 'LU',
+                        'martes' => 'MA',
+                        'miercoles' => 'MI',
+                        'miércoles' => 'MI',
+                        'jueves' => 'JU',
+                        'viernes' => 'VI',
+                        'sabado' => 'SA',
+                        'sábado' => 'SA',
+                    ][strtolower($dia)] ?? 'LU';
+
+                    $ocupados = Planificacion_Asignatura::where('id_modulo', $prefijoDia . '.' . $moduloNum)
                         ->whereHas('espacio', function ($q) use ($tipo) {
                             $q->where('tipo_espacio', $tipo);
                         })
@@ -449,8 +486,12 @@ class ReportController extends Controller
         // Configuración de horarios
         $diasDisponibles = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes'];
         $diaActual = strtolower(now()->locale('es')->isoFormat('dddd'));
-        if (!in_array($diaActual, $diasDisponibles))
+        $diaActualNormalizado = \App\Helpers\ModulosHelper::normalizarDia($diaActual);
+        if (!in_array($diaActualNormalizado, $diasDisponibles)) {
             $diaActual = 'lunes';
+        } else {
+            $diaActual = $diaActualNormalizado;
+        }
 
         // Calcular ocupación por horarios de forma más precisa
         $ocupacionHorarios = $this->calcularOcupacionHorarios($espacios, $mes, $anio, $diasDisponibles);
@@ -612,7 +653,12 @@ class ReportController extends Controller
                     ->get()
                     ->filter(function ($reserva) use ($dia) {
                         $diaSemana = strtolower(Carbon::parse($reserva->fecha_reserva)->locale('es')->isoFormat('dddd'));
-                        return $diaSemana === $dia;
+                        $mapaAcentos = [
+                            'miércoles' => 'miercoles',
+                            'sábado'    => 'sabado',
+                        ];
+                        $diaSemanaNormalizado = $mapaAcentos[$diaSemana] ?? $diaSemana;
+                        return $diaSemanaNormalizado === $dia;
                     });
 
                 // Contar reservas por módulo
@@ -942,25 +988,140 @@ class ReportController extends Controller
     // 3. Accesos registrados
     public function accesos(Request $request)
     {
-        // Obtener datos para filtros primero
-        $pisos = $this->obtenerPisosDisponibles();
-        $espacios = $this->obtenerEspaciosDisponibles();
-        $tiposUsuario = $this->obtenerTiposUsuario();
+        try {
+            $pisos = $this->obtenerPisosDisponibles();
+        } catch (\Throwable $e) {
+            $pisos = [];
+        }
+        try {
+            $espacios = $this->obtenerEspaciosDisponibles();
+        } catch (\Throwable $e) {
+            $espacios = [];
+        }
+        try {
+            $tiposUsuario = $this->obtenerTiposUsuario();
+        } catch (\Throwable $e) {
+            $tiposUsuario = [];
+        }
+
+        // Semestres / Periodos disponibles
+        try {
+            $periodosDisponibles = SemesterHelper::getPeriodosDisponibles();
+        } catch (\Throwable $e) {
+            $periodosDisponibles = collect();
+        }
+
+        $periodosLimites = [];
+        if ($periodosDisponibles && count($periodosDisponibles) > 0) {
+            foreach ($periodosDisponibles as $p) {
+                try {
+                    $inicioStr = isset($p->fecha_inicio) ? Carbon::parse($p->fecha_inicio)->format('Y-m-d') : null;
+                    $finStr = isset($p->fecha_fin) ? Carbon::parse($p->fecha_fin)->format('Y-m-d') : null;
+                    $hoyStr = Carbon::today()->format('Y-m-d');
+                    $periodosLimites[$p->codigo] = [
+                        'inicio' => $inicioStr ?: $hoyStr,
+                        'fin' => ($finStr && $finStr < $hoyStr) ? $finStr : $hoyStr,
+                    ];
+                } catch (\Throwable $e) {
+                    // Ignorar error de parsing puntual
+                }
+            }
+        }
+
+        // Unidades Académicas
+        try {
+            $unidadesAcademicas = \Illuminate\Support\Facades\DB::connection('tenant')->table('carreras')
+                ->select('id_carrera', 'nombre')
+                ->orderBy('nombre', 'ASC')
+                ->get();
+        } catch (\Throwable $e) {
+            try {
+                $unidadesAcademicas = \App\Models\Carrera::orderBy('nombre')->get(['id_carrera', 'nombre']);
+            } catch (\Throwable $e2) {
+                $unidadesAcademicas = collect();
+            }
+        }
+
+        // Periodo actual por defecto
+        try {
+            $periodoActual = SemesterHelper::getCurrentPeriod();
+        } catch (\Throwable $e) {
+            $periodoActual = Carbon::now()->year . '-' . (Carbon::now()->month >= 8 ? 2 : 1);
+        }
+
+        $periodo = $request->get('periodo', $periodoActual);
+
+        $defaultInicio = Carbon::now()->startOfMonth()->format('Y-m-d');
+        $defaultFin = Carbon::now()->endOfMonth()->format('Y-m-d');
+
+        if (!empty($periodo)) {
+            try {
+                $limitesPeriodo = SemesterHelper::getLimitesPeriodo($periodo);
+                if (!empty($limitesPeriodo['inicio'])) {
+                    $defaultInicio = Carbon::parse($limitesPeriodo['inicio'])->format('Y-m-d');
+                }
+                if (!empty($limitesPeriodo['fin'])) {
+                    $finPeriodo = Carbon::parse($limitesPeriodo['fin']);
+                    $defaultFin = $finPeriodo->gt(Carbon::today()) ? Carbon::today()->format('Y-m-d') : $finPeriodo->format('Y-m-d');
+                }
+            } catch (\Throwable $e) {
+                // Mantener fechas del mes por defecto
+            }
+        }
 
         // Obtener filtros de la request
-        $fechaInicio = $request->get('fecha_inicio', Carbon::now()->startOfMonth()->format('Y-m-d'));
-        $fechaFin = $request->get('fecha_fin', Carbon::now()->endOfMonth()->format('Y-m-d'));
-        $piso = $request->get('piso', '');  // Valor vacío por defecto
-        $tipoUsuario = $request->get('tipo_usuario', '');  // Valor vacío por defecto
-        $espacio = $request->get('espacio', '');  // Valor vacío por defecto
+        $fechaInicio = $request->get('fecha_inicio', $defaultInicio) ?: $defaultInicio;
+        $fechaFin = $request->get('fecha_fin', $defaultFin) ?: $defaultFin;
+        $search = $request->get('search', '');
+        $ua = $request->get('ua', '');
+        $estado = $request->get('estado', '');
+        $piso = $request->get('piso', '');
+        $tipoUsuario = $request->get('tipo_usuario', '');
+        $espacio = $request->get('espacio', '');
 
-        // Obtener accesos registrados (reservas activas)
-        $accesos = $this->obtenerAccesosRegistrados($fechaInicio, $fechaFin, $piso, $tipoUsuario, $espacio);
+        // Obtener accesos registrados con filtros
+        try {
+            $accesosColeccion = $this->obtenerAccesosRegistrados($fechaInicio, $fechaFin, $piso, $tipoUsuario, $espacio, $search, $ua, $estado);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Error en obtenerAccesosRegistrados: ' . $e->getMessage());
+            $accesosColeccion = collect();
+        }
+
+        $totalAccesos = $accesosColeccion->count();
+        $usuariosUnicos = $accesosColeccion->unique('run')->count();
+        $espaciosUtilizados = $accesosColeccion->unique('espacio')->count();
+        $enCursoCount = $accesosColeccion->where('hora_salida', 'En curso')->count();
+
+        // Paginar a 15 registros por página manteniendo los filtros GET
+        $perPage = 15;
+        $currentPage = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage();
+        $currentItems = $accesosColeccion->slice(($currentPage - 1) * $perPage, $perPage)->values();
+        $accesos = new \Illuminate\Pagination\LengthAwarePaginator(
+            $currentItems,
+            $totalAccesos,
+            $perPage,
+            $currentPage,
+            [
+                'path' => \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPath(),
+                'query' => $request->query(),
+            ]
+        );
 
         return view('reportes.accesos', compact(
             'accesos',
+            'totalAccesos',
+            'usuariosUnicos',
+            'espaciosUtilizados',
+            'enCursoCount',
             'fechaInicio',
             'fechaFin',
+            'periodo',
+            'periodosDisponibles',
+            'periodosLimites',
+            'unidadesAcademicas',
+            'search',
+            'ua',
+            'estado',
             'piso',
             'tipoUsuario',
             'espacio',
@@ -1010,9 +1171,12 @@ class ReportController extends Controller
             $piso = $request->get('piso');
             $tipoUsuario = $request->get('tipo_usuario');
             $espacio = $request->get('espacio');
+            $search = $request->get('search');
+            $ua = $request->get('ua');
+            $estado = $request->get('estado');
 
             // Obtener accesos con filtros aplicados
-            $accesos = $this->obtenerAccesosRegistrados($fechaInicio, $fechaFin, $piso, $tipoUsuario, $espacio);
+            $accesos = $this->obtenerAccesosRegistrados($fechaInicio, $fechaFin, $piso, $tipoUsuario, $espacio, $search, $ua, $estado);
 
             if ($accesos->isEmpty()) {
                 return redirect()->back()->with('error', 'No hay datos para exportar con los filtros aplicados');
@@ -1080,7 +1244,7 @@ class ReportController extends Controller
     /**
      * Obtener accesos registrados con filtros
      */
-    public function obtenerAccesosRegistrados($fechaInicio, $fechaFin, $piso = null, $tipoUsuario = null, $espacio = null)
+    public function obtenerAccesosRegistrados($fechaInicio, $fechaFin, $piso = null, $tipoUsuario = null, $espacio = null, $search = null, $ua = null, $estado = null)
     {
         // OPTIMIZACIÓN: Seleccionar solo los campos necesarios y limitar resultados
         $query = Reserva::select([
@@ -1088,6 +1252,7 @@ class ReportController extends Controller
             'run_profesor',
             'run_solicitante',
             'id_espacio',
+            'id_asignatura',
             'fecha_reserva',
             'hora',
             'hora_salida',
@@ -1095,14 +1260,28 @@ class ReportController extends Controller
             'estado'
         ])
             ->with([
-                'profesor:run_profesor,name,email',
+                'profesor:run_profesor,name,email,id_area_academica,id_carrera,id_facultad',
+                'profesor.areaAcademica:id_area_academica,nombre_area_academica',
+                'profesor.carrera:id_carrera,nombre,id_area_academica',
+                'profesor.carrera.areaAcademica:id_area_academica,nombre_area_academica',
+                'asignatura:id_asignatura,codigo_asignatura,nombre_asignatura,seccion,id_carrera',
+                'asignatura.carrera:id_carrera,nombre,id_area_academica',
+                'asignatura.carrera.areaAcademica:id_area_academica,nombre_area_academica',
                 'solicitante:run_solicitante,nombre,correo,tipo_solicitante',
                 'espacio:id_espacio,nombre_espacio,piso_id',
                 'espacio.piso:id,numero_piso,id_facultad',
                 'espacio.piso.facultad:id_facultad,nombre_facultad'
             ])
             ->whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])
-            ->whereIn('estado', ['activa', 'finalizada'])
+            ->where(function ($q) use ($estado) {
+                if ($estado === 'activa') {
+                    $q->where('estado', 'activa');
+                } elseif ($estado === 'finalizada') {
+                    $q->where('estado', 'finalizada');
+                } else {
+                    $q->whereIn('estado', ['activa', 'finalizada']);
+                }
+            })
             ->whereNotNull('hora')
             ->orderBy('fecha_reserva', 'desc')
             ->orderBy('hora', 'desc');
@@ -1167,12 +1346,112 @@ class ReportController extends Controller
                     $tipoUsuario = 'desconocido';
                 }
 
+                // Obtener Asignatura vinculada o buscarla por planificación (incluyendo profesores colaboradores)
+                $asignaturaModel = $reserva->asignatura;
+                if (!$asignaturaModel && $esProfesor && !empty($reserva->run_profesor)) {
+                    $diaSemana = Carbon::parse($reserva->fecha_reserva)->format('l');
+                    $diasMap = [
+                        'Monday' => 'Lunes', 'Tuesday' => 'Martes', 'Wednesday' => 'Miércoles',
+                        'Thursday' => 'Jueves', 'Friday' => 'Viernes', 'Saturday' => 'Sábado', 'Sunday' => 'Domingo'
+                    ];
+                    $diaEsp = $diasMap[$diaSemana] ?? $diaSemana;
+                    $diaNorm = \App\Helpers\ModulosHelper::normalizarDia($diaEsp);
+                    $diasPosibles = array_unique([strtolower($diaEsp), $diaNorm, 'miércoles', 'miercoles', 'sábado', 'sabado']);
+
+                    // 1. Buscar en planificación regular del profesor
+                    $planAsig = Planificacion_Asignatura::withoutGlobalScope('tenant')
+                        ->with(['asignatura.carrera.areaAcademica', 'modulo'])
+                        ->where('id_espacio', $reserva->id_espacio)
+                        ->whereHas('horario', function ($q) use ($reserva) {
+                            $q->where('run_profesor', $reserva->run_profesor);
+                        })
+                        ->whereHas('modulo', function ($q) use ($diasPosibles) {
+                            $q->whereIn('dia', $diasPosibles);
+                        })
+                        ->first();
+
+                    if ($planAsig && $planAsig->asignatura) {
+                        $asignaturaModel = $planAsig->asignatura;
+                    } else {
+                        // 2. Buscar en planificación de profesor colaborador
+                        $planColab = \App\Models\PlanificacionProfesorColaborador::withoutGlobalScope('tenant')
+                            ->with(['profesorColaborador.asignatura.carrera.areaAcademica', 'modulo'])
+                            ->where('id_espacio', $reserva->id_espacio)
+                            ->whereHas('profesorColaborador', function ($q) use ($reserva) {
+                                $q->where('run_profesor_colaborador', $reserva->run_profesor);
+                            })
+                            ->whereHas('modulo', function ($q) use ($diasPosibles) {
+                                $q->whereIn('dia', $diasPosibles);
+                            })
+                            ->first();
+
+                        if ($planColab && $planColab->profesorColaborador?->asignatura) {
+                            $asignaturaModel = $planColab->profesorColaborador->asignatura;
+                        } else {
+                            // 3. Buscar si el profesor colaborador está asociado a alguna asignatura directamente
+                            $colabDirecto = \App\Models\ProfesorColaborador::withoutGlobalScope('tenant')
+                                ->with(['asignatura.carrera.areaAcademica'])
+                                ->where('run_profesor_colaborador', $reserva->run_profesor)
+                                ->first();
+
+                            if ($colabDirecto && $colabDirecto->asignatura) {
+                                $asignaturaModel = $colabDirecto->asignatura;
+                            }
+                        }
+                    }
+                }
+
+                // Obtener Asignatura
+                $asignatura = 'N/A';
+                if ($asignaturaModel) {
+                    $nombreAsig = $asignaturaModel->nombre_asignatura;
+                    $codAsig = $asignaturaModel->codigo_asignatura;
+                    $secAsig = $asignaturaModel->seccion;
+                    if ($codAsig && $secAsig) {
+                        $asignatura = "{$nombreAsig} ({$codAsig}-{$secAsig})";
+                    } elseif ($codAsig) {
+                        $asignatura = "{$nombreAsig} ({$codAsig})";
+                    } else {
+                        $asignatura = $nombreAsig;
+                    }
+                } elseif (!empty($reserva->id_asignatura)) {
+                    $asignatura = $reserva->id_asignatura;
+                }
+
+                // Obtener Carrera / UA: Priorizar la Carrera de la asignatura o profesor
+                $ua = 'N/A';
+                if ($asignaturaModel && $asignaturaModel->carrera && !empty($asignaturaModel->carrera->nombre)) {
+                    $ua = $asignaturaModel->carrera->nombre;
+                } elseif ($esProfesor && $reserva->profesor && $reserva->profesor->carrera && !empty($reserva->profesor->carrera->nombre)) {
+                    $ua = $reserva->profesor->carrera->nombre;
+                } elseif ($asignaturaModel && $asignaturaModel->carrera && $asignaturaModel->carrera->areaAcademica) {
+                    $ua = $asignaturaModel->carrera->areaAcademica->nombre_area_academica;
+                } elseif ($esProfesor && $reserva->profesor && $reserva->profesor->areaAcademica) {
+                    $ua = $reserva->profesor->areaAcademica->nombre_area_academica;
+                }
+
+                if ($ua === 'N/A' && isset($reserva->espacio->piso->facultad->nombre_facultad)) {
+                    $ua = $reserva->espacio->piso->facultad->nombre_facultad;
+                }
+
+                $idCarrera = null;
+                if ($asignaturaModel && $asignaturaModel->carrera) {
+                    $idCarrera = $asignaturaModel->carrera->id_carrera;
+                } elseif ($esProfesor && $reserva->profesor && $reserva->profesor->carrera) {
+                    $idCarrera = $reserva->profesor->carrera->id_carrera;
+                } elseif (!empty($reserva->profesor->id_carrera)) {
+                    $idCarrera = $reserva->profesor->id_carrera;
+                }
+
                 $accesos->push([
                     'id' => $reserva->id_reserva,
                     'usuario' => $usuario ?? 'N/A',
                     'run' => $run ?? 'N/A',
                     'email' => $email ?? 'N/A',
                     'tipo_usuario' => $tipoUsuario,
+                    'ua' => $ua,
+                    'id_ua' => $idCarrera,
+                    'asignatura' => $asignatura,
                     'espacio' => $reserva->espacio->nombre_espacio ?? 'Espacio no encontrado',
                     'id_espacio' => $reserva->espacio->id_espacio ?? '',
                     'piso' => $reserva->espacio->piso->numero_piso ?? 'N/A',
@@ -1187,6 +1466,62 @@ class ReportController extends Controller
                 ]);
             }
         });
+
+        // Filtrar por UA si se proporcionó
+        if (!empty($ua)) {
+            $accesos = $accesos->filter(function ($item) use ($ua) {
+                return (isset($item['id_ua']) && (string)$item['id_ua'] === (string)$ua)
+                    || stripos($item['ua'] ?? '', (string)$ua) !== false;
+            })->values();
+        }
+
+        // Filtrar por término de búsqueda (Docente, RUN, Asignatura o Espacio)
+        if (!empty(trim($search ?? ''))) {
+            $searchTrim = trim($search);
+            $cleanRunSearch = preg_replace('/[^0-9kK]/', '', $searchTrim);
+            $palabras = array_values(array_filter(explode(' ', mb_strtolower($searchTrim))));
+
+            $accesos = $accesos->filter(function ($item) use ($cleanRunSearch, $palabras, $searchTrim) {
+                if (!empty($cleanRunSearch) && strlen($cleanRunSearch) >= 3) {
+                    $itemRun = preg_replace('/[^0-9kK]/', '', $item['run'] ?? '');
+                    if (str_contains($itemRun, $cleanRunSearch)) {
+                        return true;
+                    }
+                }
+
+                if (!empty($item['id_espacio']) && stripos($item['id_espacio'], $searchTrim) !== false) {
+                    return true;
+                }
+
+                $textoCompleto = mb_strtolower(implode(' ', [
+                    $item['usuario'] ?? '',
+                    $item['asignatura'] ?? '',
+                    $item['espacio'] ?? '',
+                    $item['email'] ?? '',
+                    $item['ua'] ?? ''
+                ]));
+
+                foreach ($palabras as $p) {
+                    if (!str_contains($textoCompleto, $p)) {
+                        return false;
+                    }
+                }
+                return true;
+            })->values();
+        }
+
+        // Filtrar por estado adicional si aplica (En curso vs Finalizada)
+        if (!empty($estado)) {
+            if ($estado === 'activa') {
+                $accesos = $accesos->filter(function ($item) {
+                    return $item['estado'] === 'activa' || $item['hora_salida'] === 'En curso';
+                })->values();
+            } elseif ($estado === 'finalizada') {
+                $accesos = $accesos->filter(function ($item) {
+                    return $item['estado'] === 'finalizada' && $item['hora_salida'] !== 'En curso';
+                })->values();
+            }
+        }
 
         return $accesos;
     }
@@ -1442,23 +1777,11 @@ class ReportController extends Controller
      */
     private function calcularHorariosPico($ocupacionHorarios)
     {
-        $modulosPico = [
-            1 => '08:10-09:00',
-            2 => '09:10-10:00',
-            3 => '10:10-11:00',
-            4 => '11:10-12:00',
-            5 => '12:10-13:00',
-            6 => '13:10-14:00',
-            7 => '14:10-15:00',
-            8 => '15:10-16:00',
-            9 => '16:10-17:00',
-            10 => '17:10-18:00',
-            11 => '18:10-19:00',
-            12 => '19:10-20:00',
-            13 => '20:10-21:00',
-            14 => '21:10-22:00',
-            15 => '22:10-23:00'
-        ];
+        $horariosLunes = \App\Helpers\ModulosHelper::getHorariosModulos()['lunes'] ?? [];
+        $modulosPico = [];
+        foreach ($horariosLunes as $num => $h) {
+            $modulosPico[$num] = substr($h['inicio'], 0, 5) . '-' . substr($h['fin'], 0, 5);
+        }
 
         $horariosPico = [];
         $promediosModulos = [];
@@ -1553,23 +1876,18 @@ class ReportController extends Controller
      */
     private function getModulosHorarios(): array
     {
-        return [
-            1 => ['inicio' => '08:10', 'fin' => '09:00'],
-            2 => ['inicio' => '09:10', 'fin' => '10:00'],
-            3 => ['inicio' => '10:10', 'fin' => '11:00'],
-            4 => ['inicio' => '11:10', 'fin' => '12:00'],
-            5 => ['inicio' => '12:10', 'fin' => '13:00'],
-            6 => ['inicio' => '13:10', 'fin' => '14:00'],
-            7 => ['inicio' => '14:10', 'fin' => '15:00'],
-            8 => ['inicio' => '15:10', 'fin' => '16:00'],
-            9 => ['inicio' => '16:10', 'fin' => '17:00'],
-            10 => ['inicio' => '17:10', 'fin' => '18:00'],
-            11 => ['inicio' => '18:10', 'fin' => '19:00'],
-            12 => ['inicio' => '19:10', 'fin' => '20:00'],
-            13 => ['inicio' => '20:10', 'fin' => '21:00'],
-            14 => ['inicio' => '21:10', 'fin' => '22:00'],
-            15 => ['inicio' => '22:10', 'fin' => '23:00'],
-        ];
+        // Obtener horarios base (lunes por defecto ya que es estándar para reportes visuales)
+        $horarios = \App\Helpers\ModulosHelper::getHorariosModulos()['lunes'] ?? [];
+        
+        $formateados = [];
+        foreach ($horarios as $num => $horario) {
+            $formateados[$num] = [
+                'inicio' => substr($horario['inicio'], 0, 5),
+                'fin' => substr($horario['fin'], 0, 5)
+            ];
+        }
+        
+        return $formateados;
     }
 
     /**
@@ -1651,11 +1969,21 @@ class ReportController extends Controller
 
             // Preparar datos para exportación
             $datosExport = [];
-            $modulosDia = [
-                0 => '08:10-09:00', 1 => '09:10-10:00', 2 => '10:10-11:00', 3 => '11:10-12:00', 4 => '12:10-13:00',
-                5 => '13:10-14:00', 6 => '14:10-15:00', 7 => '15:10-16:00', 8 => '16:10-17:00', 9 => '17:10-18:00',
-                10 => '18:10-19:00', 11 => '19:10-20:00', 12 => '20:10-21:00', 13 => '21:10-22:00', 14 => '22:10-23:00'
+            $modulosBase = $this->getModulosHorarios();
+            $modulosDia = [];
+            foreach ($modulosBase as $num => $horario) {
+                // array is 0-indexed for this specific logic
+                $modulosDia[$num - 1] = $horario['inicio'] . '-' . $horario['fin'];
+            }
+
+            // Determinar el día de la semana de la fecha consultada para usar la ocupación de ese día
+            $fechaCarbon = Carbon::parse($fechaInicio);
+            $diaSemana = strtolower($fechaCarbon->locale('es')->isoFormat('dddd'));
+            $mapaAcentos = [
+                'miércoles' => 'miercoles',
+                'sábado'    => 'sabado',
             ];
+            $diaKey = $mapaAcentos[$diaSemana] ?? $diaSemana;
 
             foreach ($espacios as $espacio) {
                 $fila = [
@@ -1668,10 +1996,10 @@ class ReportController extends Controller
                 // Agregar columnas de módulos
                 for ($i = $moduloInicio; $i <= $moduloFin; $i++) {
                     $moduloReal = $i + 1;
-                    // Obtener ocupación del día específico (lunes por defecto)
+                    // Obtener ocupación del día específico
                     $ocupacion = 0;
-                    if (isset($ocupacionHorarios[$espacio->id_espacio]['lunes'][$moduloReal])) {
-                        $ocupacion = $ocupacionHorarios[$espacio->id_espacio]['lunes'][$moduloReal];
+                    if (isset($ocupacionHorarios[$espacio->id_espacio][$diaKey][$moduloReal])) {
+                        $ocupacion = $ocupacionHorarios[$espacio->id_espacio][$diaKey][$moduloReal];
                     }
                     $fila['modulo_' . $moduloReal] = $ocupacion . '%';
                 }
@@ -2104,21 +2432,45 @@ class ReportController extends Controller
     private function exportarHistoricoTipoEspacioPDF($datos, $fechaInicio, $fechaFin, $tipoEspacio, $total_reservas, $completadas, $canceladas, $en_progreso)
     {
         try {
+            $datosPDF = $datos->map(function ($registro) {
+                return [
+                    'fecha' => $registro['fecha'],
+                    'hora_inicio' => $registro['hora_inicio'],
+                    'hora_fin' => $registro['hora_termino'],
+                    'espacio' => $registro['espacio'],
+                    'tipo_espacio' => 'N/A',
+                    'piso' => 'N/A',
+                    'facultad' => $registro['facultad'],
+                    'usuario' => $registro['profesor_solicitante'],
+                    'tipo_usuario' => $registro['tipo_usuario'],
+                    'horas_utilizadas' => 0,
+                    'duracion' => $registro['duracion'],
+                    'estado' => $registro['estado']
+                ];
+            });
+
             $data = [
-                'datos' => $datos,
+                'titulo' => 'Histórico por Tipo de Espacio',
+                'datos' => $datosPDF,
                 'fecha_generacion' => Carbon::now()->format('d/m/Y H:i:s'),
                 'fecha_inicio' => Carbon::parse($fechaInicio)->format('d/m/Y'),
                 'fecha_fin' => Carbon::parse($fechaFin)->format('d/m/Y'),
-                'tipo_espacio' => $tipoEspacio ?: 'Todos',
-                'total_registros' => $total_reservas,
-                'total_reservas' => $total_reservas,
-                'completadas' => $completadas,
-                'canceladas' => $canceladas,
-                'en_progreso' => $en_progreso
+                'filtros_aplicados' => [
+                    'tipo_espacio' => $tipoEspacio ?: 'Todos',
+                    'piso' => '',
+                    'estado' => '',
+                    'busqueda' => ''
+                ],
+                'resumen' => [
+                    'Total Reservas' => $total_reservas,
+                    'Completadas' => $completadas,
+                    'Canceladas' => $canceladas,
+                    'En Progreso' => $en_progreso
+                ]
             ];
 
             $filename = 'historico_tipo_espacio_' . date('Y-m-d_H-i-s') . '.pdf';
-            $pdf = Pdf::loadView('reportes.pdf.historico-tipo-espacio', $data);
+            $pdf = Pdf::loadView('reportes.pdf.historico-espacios', $data);
             return $pdf->download($filename);
         } catch (\Exception $e) {
             \Log::error('Error al exportar a PDF: ' . $e->getMessage());
@@ -2161,18 +2513,31 @@ class ReportController extends Controller
         $fechaFin = $request->input('fecha_fin', Carbon::now()->endOfMonth()->format('Y-m-d'));
         $salaId = $request->input('sala_id');
 
-        // Obtener todas las salas de estudio
-        $salasEstudio = Espacio::where('tipo_espacio', 'Sala de Estudio')->get();
+        // Obtener todas las salas de estudio (flexible por tipo o nombre)
+        $salasEstudio = Espacio::where(function ($q) {
+            $q->where('tipo_espacio', 'Sala de Estudio')
+              ->orWhere('tipo_espacio', 'like', '%estudio%')
+              ->orWhere('nombre_espacio', 'like', '%estudio%');
+        })->get();
 
-        // Construir query base
-        $query = Reserva::with(['solicitante', 'espacio'])
-            ->whereHas('espacio', function ($q) {
-                $q->where('tipo_espacio', 'Sala de Estudio');
+        $espaciosIds = $salasEstudio->pluck('id_espacio')->filter()->toArray();
+
+        // Construir query base: restringir estrictamente a salas de estudio
+        $query = Reserva::with(['solicitante', 'profesor', 'espacio'])
+            ->where(function ($q) use ($espaciosIds) {
+                if (!empty($espaciosIds)) {
+                    $q->whereIn('id_espacio', $espaciosIds);
+                } else {
+                    $q->whereHas('espacio', function ($qe) {
+                        $qe->where('tipo_espacio', 'Sala de Estudio')
+                           ->orWhere('tipo_espacio', 'like', '%estudio%')
+                           ->orWhere('nombre_espacio', 'like', '%estudio%');
+                    });
+                }
             })
             ->whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])
-            ->where('observaciones', 'Sala de Estudio')
-            ->orderBy('fecha_reserva')
-            ->orderBy('hora');
+            ->orderBy('fecha_reserva', 'desc')
+            ->orderBy('hora', 'desc');
 
         if ($salaId) {
             $query->where('id_espacio', $salaId);
@@ -2180,15 +2545,23 @@ class ReportController extends Controller
 
         $reservas = $query->get();
 
-        // Agrupar reservas por sesiones
+        // Agrupar reservas por sesiones y por espacio
         $gruposPorSala = [];
+        $reservasPorEspacio = $reservas->groupBy('id_espacio');
 
-        foreach ($salasEstudio as $sala) {
-            $reservasSala = $reservas->where('id_espacio', $sala->id_espacio);
-            $grupos = $this->agruparReservasPorSesion($reservasSala);
+        foreach ($reservasPorEspacio as $espacioId => $reservasSala) {
+            $sala = $salasEstudio->firstWhere('id_espacio', $espacioId)
+                 ?? $reservasSala->first()?->espacio
+                 ?? (object)[
+                     'id_espacio' => $espacioId,
+                     'nombre_espacio' => 'Sala ' . $espacioId,
+                     'capacidad_maxima' => 6
+                 ];
+
+            $grupos = $this->agruparReservasPorSesion($reservasSala->sortBy('hora'));
 
             if (count($grupos) > 0) {
-                $gruposPorSala[$sala->id_espacio] = [
+                $gruposPorSala[$espacioId] = [
                     'sala' => $sala,
                     'grupos' => $grupos
                 ];
@@ -2200,10 +2573,11 @@ class ReportController extends Controller
         $totalGrupos = collect($gruposPorSala)->sum(function ($item) {
             return count($item['grupos']);
         });
-        $salasUsadas = count($gruposPorSala);
+        $salasUsadas = $reservas->pluck('id_espacio')->unique()->count();
         $promedioPersonasPorGrupo = $totalGrupos > 0 ? round($totalAccesos / $totalGrupos, 1) : 0;
 
         return view('reportes.salas-estudio', compact(
+            'reservas',
             'gruposPorSala',
             'salasEstudio',
             'fechaInicio',
@@ -2294,16 +2668,29 @@ class ReportController extends Controller
         $salaId = $request->input('sala_id');
 
         // Obtener datos (mismo código que en salasEstudio)
-        $salasEstudio = Espacio::where('tipo_espacio', 'Sala de Estudio')->get();
+        $salasEstudio = Espacio::where(function ($q) {
+            $q->where('tipo_espacio', 'Sala de Estudio')
+              ->orWhere('tipo_espacio', 'like', '%estudio%')
+              ->orWhere('nombre_espacio', 'like', '%estudio%');
+        })->get();
 
-        $query = Reserva::with(['solicitante', 'espacio'])
-            ->whereHas('espacio', function ($q) {
-                $q->where('tipo_espacio', 'Sala de Estudio');
+        $espaciosIds = $salasEstudio->pluck('id_espacio')->filter()->toArray();
+
+        $query = Reserva::with(['solicitante', 'profesor', 'espacio'])
+            ->where(function ($q) use ($espaciosIds) {
+                if (!empty($espaciosIds)) {
+                    $q->whereIn('id_espacio', $espaciosIds);
+                } else {
+                    $q->whereHas('espacio', function ($qe) {
+                        $qe->where('tipo_espacio', 'Sala de Estudio')
+                           ->orWhere('tipo_espacio', 'like', '%estudio%')
+                           ->orWhere('nombre_espacio', 'like', '%estudio%');
+                    });
+                }
             })
             ->whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])
-            ->where('observaciones', 'Sala de Estudio')
-            ->orderBy('fecha_reserva')
-            ->orderBy('hora');
+            ->orderBy('fecha_reserva', 'desc')
+            ->orderBy('hora', 'desc');
 
         if ($salaId) {
             $query->where('id_espacio', $salaId);
@@ -2312,12 +2699,21 @@ class ReportController extends Controller
         $reservas = $query->get();
 
         $gruposPorSala = [];
-        foreach ($salasEstudio as $sala) {
-            $reservasSala = $reservas->where('id_espacio', $sala->id_espacio);
+        $reservasPorEspacio = $reservas->groupBy('id_espacio');
+
+        foreach ($reservasPorEspacio as $espacioId => $reservasSala) {
+            $sala = $salasEstudio->firstWhere('id_espacio', $espacioId)
+                 ?? $reservasSala->first()?->espacio
+                 ?? (object)[
+                     'id_espacio' => $espacioId,
+                     'nombre_espacio' => 'Sala ' . $espacioId,
+                     'capacidad_maxima' => 6
+                 ];
+
             $grupos = $this->agruparReservasPorSesion($reservasSala);
 
             if (count($grupos) > 0) {
-                $gruposPorSala[$sala->id_espacio] = [
+                $gruposPorSala[$espacioId] = [
                     'sala' => $sala,
                     'grupos' => $grupos
                 ];
@@ -2331,7 +2727,7 @@ class ReportController extends Controller
             ->get();
 
         if ($format === 'pdf') {
-            $pdf = PDF::loadView('reportes.salas-estudio-pdf', compact('gruposPorSala', 'fechaInicio', 'fechaFin', 'vetosActivos'));
+            $pdf = PDF::loadView('reportes.pdf.salas-estudio', compact('gruposPorSala', 'fechaInicio', 'fechaFin', 'vetosActivos'));
             return $pdf->download('reporte-salas-estudio-' . now()->format('Y-m-d') . '.pdf');
         }
 
@@ -2408,19 +2804,67 @@ class ReportController extends Controller
                     }
                 }, $filename);
             } elseif ($format === 'pdf') {
+                $datosPDF = $reservas->map(function ($reserva) {
+                    $usuario = $reserva->profesor->name ?? $reserva->solicitante->nombre ?? 'N/A';
+                    $tipoUsuario = 'N/A';
+                    if ($reserva->profesor) {
+                        $tipoUsuario = 'Profesor';
+                    } elseif ($reserva->solicitante) {
+                        $tipoUsuario = ucfirst($reserva->solicitante->tipo_solicitante ?? 'Solicitante');
+                    }
+
+                    $duracion = 'N/A';
+                    $horasUtilizadas = 0;
+                    if ($reserva->hora && $reserva->hora_salida) {
+                        $inicio = Carbon::parse($reserva->hora);
+                        $fin = Carbon::parse($reserva->hora_salida);
+                        $diff = $inicio->diffInMinutes($fin);
+                        $horasUtilizadas = $diff / 60;
+                        $duracion = $diff >= 60
+                            ? floor($diff / 60) . 'h ' . ($diff % 60 > 0 ? ($diff % 60) . 'min' : '')
+                            : $diff . ' min';
+                    } elseif ($reserva->estado === 'activa') {
+                        $duracion = 'En curso';
+                    }
+
+                    return [
+                        'fecha' => Carbon::parse($reserva->fecha_reserva)->format('d/m/Y'),
+                        'hora_inicio' => $reserva->hora ? Carbon::parse($reserva->hora)->format('H:i') : 'N/A',
+                        'hora_fin' => $reserva->hora_salida ? Carbon::parse($reserva->hora_salida)->format('H:i') : ($reserva->estado === 'activa' ? 'En curso' : 'N/A'),
+                        'espacio' => $reserva->espacio->nombre_espacio ?? 'N/A',
+                        'tipo_espacio' => $reserva->espacio->tipo_espacio ?? 'Auditorio',
+                        'piso' => $reserva->espacio->piso->numero_piso ?? 'N/A',
+                        'facultad' => $reserva->espacio->piso->facultad->nombre_facultad ?? 'N/A',
+                        'usuario' => $usuario,
+                        'tipo_usuario' => $tipoUsuario,
+                        'horas_utilizadas' => round($horasUtilizadas, 1),
+                        'duracion' => $duracion,
+                        'estado' => ucfirst($reserva->estado)
+                    ];
+                });
+
                 $pdfData = [
-                    'datos' => $historico,
+                    'titulo' => 'Reporte de Uso del Auditorio',
+                    'datos' => $datosPDF,
                     'fecha_inicio' => Carbon::parse($fechaInicio)->format('d/m/Y'),
                     'fecha_fin' => Carbon::parse($fechaFin)->format('d/m/Y'),
                     'fecha_generacion' => now()->format('d/m/Y H:i:s'),
-                    'total_reservas' => $dataReporte['totalReservas'],
-                    'completadas' => $reservas->where('estado', 'finalizada')->count(),
-                    'activas' => $reservas->where('estado', 'activa')->count(),
-                    'horas_utilizadas' => $dataReporte['horasUtilizadas'],
+                    'filtros_aplicados' => [
+                        'tipo_espacio' => 'Auditorio',
+                        'piso' => '',
+                        'estado' => '',
+                        'busqueda' => ''
+                    ],
+                    'resumen' => [
+                        'Total Eventos' => $dataReporte['totalReservas'],
+                        'Finalizadas' => $reservas->where('estado', 'finalizada')->count(),
+                        'En Curso' => $reservas->where('estado', 'activa')->count(),
+                        'Horas Utilizadas' => $dataReporte['horasUtilizadas'] . 'h',
+                    ],
                 ];
 
                 $filename = 'uso_auditorio_' . date('Y-m-d_H-i-s') . '.pdf';
-                return Pdf::loadView('reportes.pdf.uso-auditorio', $pdfData)->download($filename);
+                return Pdf::loadView('reportes.pdf.historico-espacios', $pdfData)->download($filename);
             }
 
             return redirect()->back()->with('error', 'Formato de exportación no válido');
@@ -2504,5 +2948,303 @@ class ReportController extends Controller
             'historico' => $historico,
             'reservasRaw' => $reservasRaw
         ];
+    }
+
+    /**
+     * Reporte de Cumplimiento de Clases Impartidas vs No Registradas por Escuela
+     */
+    public function cumplimientoEscuelas(Request $request)
+    {
+        $periodo = $request->get('periodo', SemesterHelper::getCurrentPeriod());
+        $limites = SemesterHelper::getLimitesPeriodo($periodo);
+
+        $defaultInicio = $limites['inicio']->format('Y-m-d');
+        $defaultFin = $limites['fin']->gt(Carbon::today())
+            ? Carbon::today()->format('Y-m-d')
+            : $limites['fin']->format('Y-m-d');
+
+        $fechaInicio = $request->get('fecha_inicio', $defaultInicio);
+        $fechaFin = $request->get('fecha_fin', $defaultFin);
+        $escuelaFiltro = $request->get('escuela', '');
+
+        $servicio = new TodasClasesService();
+        $todasLasClases = $servicio->obtenerTodasLasClases(
+            $fechaInicio,
+            $fechaFin,
+            $periodo
+        );
+
+        $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
+            $fecha = ($item['fecha'] instanceof Carbon)
+                ? $item['fecha']->format('Y-m-d')
+                : Carbon::parse($item['fecha'])->format('Y-m-d');
+            return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
+        });
+
+        $escuelasData = [];
+        $totalGeneral = 0;
+        $impartidasGeneral = 0;
+        $noRegistradasGeneral = 0;
+        $realizadasGeneral = 0;
+        $recuperadasGeneral = 0;
+        $justificadasGeneral = 0;
+
+        $clasesFiltradasDetalle = collect();
+
+        foreach ($clasesAgrupadas as $bloqueItems) {
+            $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
+            $primerItem = $bloqueItems->first();
+            $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
+            $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
+
+            if (!isset($escuelasData[$escuelaNombre])) {
+                $escuelasData[$escuelaNombre] = [
+                    'id_escuela'     => $idEscuela,
+                    'nombre'         => $escuelaNombre,
+                    'impartidas'     => 0,
+                    'realizadas'     => 0,
+                    'recuperadas'    => 0,
+                    'justificadas'   => 0,
+                    'no_registradas' => 0,
+                    'total'          => 0,
+                    'pct'            => 0,
+                ];
+            }
+
+            if (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
+                $estadoBloque = in_array('Pendiente de Recuperación', $estados, true) ? 'Pendiente de Recuperación' : 'No Registrada';
+                $noRegistradasGeneral++;
+                $escuelasData[$escuelaNombre]['no_registradas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            } elseif (in_array('Recuperada', $estados, true)) {
+                $estadoBloque = 'Recuperada';
+                $recuperadasGeneral++;
+                $impartidasGeneral++;
+                $escuelasData[$escuelaNombre]['recuperadas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
+                $estadoBloque = 'Justificada';
+                $justificadasGeneral++;
+                $impartidasGeneral++;
+                $escuelasData[$escuelaNombre]['justificadas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            } elseif (in_array('Planificada', $estados, true)) {
+                continue;
+            } else {
+                $estadoBloque = 'Realizada';
+                $realizadasGeneral++;
+                $impartidasGeneral++;
+                $escuelasData[$escuelaNombre]['realizadas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            }
+
+            $totalGeneral++;
+
+            if (empty($escuelaFiltro) || $escuelaNombre === $escuelaFiltro || $idEscuela === $escuelaFiltro) {
+                $primerItem['estado_bloque'] = $estadoBloque;
+                $clasesFiltradasDetalle->push($primerItem);
+            }
+        }
+
+        foreach ($escuelasData as &$esc) {
+            $esc['pct'] = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
+        }
+        unset($esc);
+
+        uasort($escuelasData, function ($a, $b) {
+            return $b['total'] <=> $a['total'];
+        });
+
+        foreach ($escuelasData as &$esc) {
+            $pct = $esc['pct'] ?? 0;
+            $esc['badge_color'] = $pct >= 90
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
+            $esc['bar_color'] = $pct >= 90
+                ? 'bg-emerald-500'
+                : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
+        }
+        unset($esc);
+
+        $clasesFiltradasDetalle = $clasesFiltradasDetalle->map(function ($c) {
+            $est = $c['estado_bloque'] ?? $c['estado'] ?? 'Realizada';
+            $c['estado_label'] = $est;
+            $c['estado_color'] = match ($est) {
+                'No Registrada' => 'bg-rose-100 text-rose-800',
+                'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
+                'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
+                default => 'bg-indigo-100 text-indigo-800',
+            };
+            $c['fecha_fmt'] = ($c['fecha'] instanceof Carbon)
+                ? $c['fecha']->format('d/m/Y')
+                : Carbon::parse($c['fecha'])->format('d/m/Y');
+            return $c;
+        });
+
+        $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
+        $escuelasDisponibles = array_keys($escuelasData);
+        sort($escuelasDisponibles);
+
+        $periodosDisponibles = SemesterHelper::getPeriodosDisponibles();
+
+        return view('reportes.cumplimiento-escuelas', compact(
+            'escuelasData',
+            'clasesFiltradasDetalle',
+            'totalGeneral',
+            'impartidasGeneral',
+            'noRegistradasGeneral',
+            'realizadasGeneral',
+            'recuperadasGeneral',
+            'justificadasGeneral',
+            'pctGeneral',
+            'fechaInicio',
+            'fechaFin',
+            'periodo',
+            'escuelaFiltro',
+            'escuelasDisponibles',
+            'periodosDisponibles'
+        ));
+    }
+
+    /**
+     * Exportación de Cumplimiento de Escuelas (Excel y PDF)
+     */
+    public function exportCumplimientoEscuelas(Request $request, $format)
+    {
+        $periodo = $request->get('periodo', SemesterHelper::getCurrentPeriod());
+        $limites = SemesterHelper::getLimitesPeriodo($periodo);
+
+        $defaultInicio = $limites['inicio']->format('Y-m-d');
+        $defaultFin = $limites['fin']->gt(Carbon::today())
+            ? Carbon::today()->format('Y-m-d')
+            : $limites['fin']->format('Y-m-d');
+
+        $fechaInicio = $request->get('fecha_inicio', $defaultInicio);
+        $fechaFin = $request->get('fecha_fin', $defaultFin);
+        $escuelaFiltro = $request->get('escuela', '');
+
+        $servicio = new TodasClasesService();
+        $todasLasClases = $servicio->obtenerTodasLasClases(
+            $fechaInicio,
+            $fechaFin,
+            $periodo
+        );
+
+        $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
+            $fecha = ($item['fecha'] instanceof Carbon)
+                ? $item['fecha']->format('Y-m-d')
+                : Carbon::parse($item['fecha'])->format('Y-m-d');
+            return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
+        });
+
+        $escuelasData = [];
+        $totalGeneral = 0;
+        $impartidasGeneral = 0;
+        $noRegistradasGeneral = 0;
+        $realizadasGeneral = 0;
+        $recuperadasGeneral = 0;
+        $justificadasGeneral = 0;
+
+        $clasesFiltradasDetalle = collect();
+
+        foreach ($clasesAgrupadas as $bloqueItems) {
+            $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
+            $primerItem = $bloqueItems->first();
+            $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
+            $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
+
+            if (!isset($escuelasData[$escuelaNombre])) {
+                $escuelasData[$escuelaNombre] = [
+                    'id_escuela'     => $idEscuela,
+                    'nombre'         => $escuelaNombre,
+                    'impartidas'     => 0,
+                    'realizadas'     => 0,
+                    'recuperadas'    => 0,
+                    'justificadas'   => 0,
+                    'no_registradas' => 0,
+                    'total'          => 0,
+                    'pct'            => 0,
+                ];
+            }
+
+            if (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
+                $estadoBloque = in_array('Pendiente de Recuperación', $estados, true) ? 'Pendiente de Recuperación' : 'No Registrada';
+                $noRegistradasGeneral++;
+                $escuelasData[$escuelaNombre]['no_registradas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            } elseif (in_array('Recuperada', $estados, true)) {
+                $estadoBloque = 'Recuperada';
+                $recuperadasGeneral++;
+                $impartidasGeneral++;
+                $escuelasData[$escuelaNombre]['recuperadas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
+                $estadoBloque = 'Justificada';
+                $justificadasGeneral++;
+                $impartidasGeneral++;
+                $escuelasData[$escuelaNombre]['justificadas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            } elseif (in_array('Planificada', $estados, true)) {
+                continue;
+            } else {
+                $estadoBloque = 'Realizada';
+                $realizadasGeneral++;
+                $impartidasGeneral++;
+                $escuelasData[$escuelaNombre]['realizadas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+                $escuelasData[$escuelaNombre]['total']++;
+            }
+
+            $totalGeneral++;
+
+            if (empty($escuelaFiltro) || $escuelaNombre === $escuelaFiltro || $idEscuela === $escuelaFiltro) {
+                $primerItem['estado_bloque'] = $estadoBloque;
+                $clasesFiltradasDetalle->push($primerItem);
+            }
+        }
+
+        foreach ($escuelasData as &$esc) {
+            $esc['pct'] = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
+        }
+        unset($esc);
+
+        uasort($escuelasData, function ($a, $b) {
+            return $b['total'] <=> $a['total'];
+        });
+
+        $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
+        $nombreArchivo = 'cumplimiento_escuelas_' . $fechaInicio . '_' . $fechaFin;
+
+        if ($format === 'excel' || $format === 'xlsx') {
+            return Excel::download(
+                new CumplimientoEscuelasExport($escuelasData, $clasesFiltradasDetalle, $fechaInicio, $fechaFin, $periodo),
+                $nombreArchivo . '.xlsx'
+            );
+        }
+
+        if ($format === 'pdf') {
+            $pdf = Pdf::loadView('reportes.pdf.cumplimiento-escuelas', compact(
+                'escuelasData',
+                'totalGeneral',
+                'impartidasGeneral',
+                'noRegistradasGeneral',
+                'realizadasGeneral',
+                'recuperadasGeneral',
+                'justificadasGeneral',
+                'pctGeneral',
+                'fechaInicio',
+                'fechaFin',
+                'periodo'
+            ))->setPaper('a4', 'landscape');
+
+            return $pdf->download($nombreArchivo . '.pdf');
+        }
+
+        return redirect()->back()->with('error', 'Formato de exportación no soportado.');
     }
 }

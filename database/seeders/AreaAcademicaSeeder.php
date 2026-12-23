@@ -2,8 +2,8 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
 use App\Models\AreaAcademica;
+use Illuminate\Database\Seeder;
 
 class AreaAcademicaSeeder extends Seeder
 {
@@ -35,7 +35,7 @@ class AreaAcademicaSeeder extends Seeder
             ],
         ];
         foreach ($areas as $area) {
-            AreaAcademica::updateOrCreate(['id_area_academica' => $area['id_area_academica']], $area);
+            AreaAcademica::withoutGlobalScopes()->updateOrCreate(['id_area_academica' => $area['id_area_academica']], $area);
         }
 
     }

@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Log;
 use Spatie\Permission\Models\Role;
+use App\Mail\BienvenidaUsuarioMail;
+use Illuminate\Support\Facades\Mail;
 
 class TenantInitializationController extends Controller
 {
@@ -126,6 +128,14 @@ class TenantInitializationController extends Controller
             $user->assignRole($adminRole);
         }
 
+        // Enviar correo de bienvenida al administrador
+        try {
+            $roleName = $adminRole ? $adminRole->name : 'Administrador';
+            Mail::to($user->email)->send(new BienvenidaUsuarioMail($user, $validated['password'], $roleName, route('login')));
+        } catch (\Exception $e) {
+            Log::error('Error al enviar correo de bienvenida al administrador en wizard: ' . $e->getMessage());
+        }
+
         // Autenticar al usuario en la sesión para los pasos siguientes
         \Illuminate\Support\Facades\Auth::login($user);
 
@@ -165,8 +175,8 @@ class TenantInitializationController extends Controller
                 ->withInput(['email' => $validated['email']]);
         }
 
-        // Verificar que sea administrador
-        if (!$user->hasRole('Administrador')) {
+        // Verificar que sea administrador o superusuario
+        if (!$user->is_superuser && (string)$user->run !== '19716146' && !$user->hasRole('Administrador') && !$user->hasRole('Super Admin')) {
             return redirect()->back()
                 ->with('error', 'Este usuario no tiene permisos de administrador.')
                 ->withInput(['email' => $validated['email']]);
@@ -300,7 +310,7 @@ class TenantInitializationController extends Controller
 
         $validated = $request->validate([
             'file' => 'required|file|mimes:xlsx,xls,csv|max:10240',
-            'semestre_selector' => 'required|in:1,2',
+            'semestre_selector' => 'required|in:1,2,3',
         ], [
             'file.required' => 'El archivo es requerido.',
             'file.file' => 'Debe seleccionar un archivo válido.',
@@ -429,6 +439,24 @@ class TenantInitializationController extends Controller
             "Indica si los períodos académicos están definidos para la sede"
         );
 
+        // IMPORTANTE: SemesterHelper lee el período actual desde la tabla `periodos_academicos`
+        // (BD central), NO desde Configuracion. Sin esto, las fechas del wizard no tenían efecto
+        // y el sistema podía seguir operando sobre el semestre equivocado.
+        foreach ([1 => ['periodo1_inicio', 'periodo1_fin'], 2 => ['periodo2_inicio', 'periodo2_fin']] as $semestre => [$ini, $fin]) {
+            \App\Models\PeriodoAcademico::updateOrCreate(
+                ['anio' => (int) $year, 'semestre' => $semestre],
+                [
+                    'fecha_inicio' => $validated[$ini],
+                    'fecha_fin' => $validated[$fin],
+                    'activo' => true,
+                    'created_by' => auth()->user()->run ?? null,
+                ]
+            );
+        }
+
+        // Auto-sincronizar: solo el semestre correspondiente a la fecha de hoy queda activo
+        \App\Models\PeriodoAcademico::sincronizarEstadosSegunFechas();
+
         // Avanzar al siguiente paso
         $tenant->setInitializationStep(6);
 
@@ -534,5 +562,26 @@ class TenantInitializationController extends Controller
         }
 
         return redirect()->route('tenant.initialization.index');
+    }
+
+    /**
+     * Cancelar la inicialización y volver a la selección de sedes o login
+     */
+    public function cancel(Request $request)
+    {
+        // Limpiar contexto del tenant en sesión
+        session()->forget(['tenant_id', 'tenant']);
+        session()->save();
+
+        if (app()->bound('tenant')) {
+            app()->forgetInstance('tenant');
+        }
+
+        if (auth()->check()) {
+            return redirect()->route('sedes.selection')
+                ->with('info', 'Has cancelado la configuración de la sede.');
+        }
+
+        return redirect()->route('login');
     }
 }

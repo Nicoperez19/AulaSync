@@ -3,6 +3,8 @@
 namespace App\Livewire;
 
 use App\Helpers\SemesterHelper;
+use App\Helpers\EspacioAliasHelper;
+use App\Helpers\ModulosHelper;
 use App\Models\Asistencia;
 use App\Models\ClaseNoRealizada;
 use App\Models\DiaFeriado;
@@ -55,94 +57,7 @@ class ModulosActualesTable extends Component
     // Inyección de servicio (no almacenar objetos no serializables)
     // private $occupancyService;
 
-    // Horarios de módulos basados en la referencia JavaScript
-    private $horariosModulos = [
-        'lunes' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'martes' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'miercoles' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'jueves' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-        'viernes' => [
-            1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-            2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-            3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-            4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-            5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-            6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-            7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-            8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-            9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-            10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-            11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-            12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-            13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-            14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-            15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-        ],
-    ];
+
 
     public function mount()
     {
@@ -247,9 +162,10 @@ class ModulosActualesTable extends Component
             return false;  // Si no hay clase planificada, no hay nada que verificar
         }
 
-        // Obtener todas las planificaciones de esta asignatura para encontrar el primer y último módulo
+        // Obtener todas las planificaciones de esta asignatura y espacio para encontrar el primer y último módulo
         $todasLasPlanificaciones = Planificacion_Asignatura::with(['modulo'])
             ->where('id_asignatura', $planificacionActiva->id_asignatura)
+            ->where('id_espacio', $planificacionActiva->id_espacio)
             ->whereHas('horario', function ($q) use ($periodo) {
                 $q->where('periodo', $periodo);
             })
@@ -303,6 +219,7 @@ class ModulosActualesTable extends Component
         }
 
         // Verificar si el profesor registró entrada HOY en OTRO espacio (cambio de sala)
+        $runProfesor = $planificacionActiva->horario->run_profesor ?? $planificacionActiva->asignatura->run_profesor ?? null;
         if ($runProfesor) {
             $queryReservaOtro = Reserva::where('id_espacio', '!=', $planificacionActiva->id_espacio)
                 ->where('fecha_reserva', Carbon::now()->toDateString())
@@ -335,6 +252,7 @@ class ModulosActualesTable extends Component
             $prefijoDia = explode('.', $primeraPlanificacion->id_modulo)[0] ?? '';
 
             $todosModulos = Planificacion_Asignatura::where('id_asignatura', $planificacionActiva->id_asignatura)
+                ->where('id_espacio', $planificacionActiva->id_espacio)
                 ->where('id_modulo', 'LIKE', $prefijoDia . '.%')
                 ->pluck('id_modulo')
                 ->sort()
@@ -350,7 +268,7 @@ class ModulosActualesTable extends Component
                 'id_asignatura' => $planificacionActiva->id_asignatura,
                 'id_espacio' => $planificacionActiva->id_espacio,
                 'id_modulo' => $idModuloCompleto,
-                'run_profesor' => $planificacionActiva->asignatura->run_profesor ?? '',
+                'run_profesor' => $runProfesor ?? '',
                 'fecha_clase' => Carbon::now()->toDateString(),
                 'periodo' => $periodo,
                 'motivo' => 'No se registró ingreso del profesor durante toda la clase',
@@ -371,10 +289,12 @@ class ModulosActualesTable extends Component
             'miercoles' => 'miercoles',
             'jueves' => 'jueves',
             'viernes' => 'viernes',
+            'sábado' => 'sabado',
+            'sabado' => 'sabado',
         ];
 
         $diaKey = $mapaDias[$diaKey] ?? $diaKey;
-        $horariosDelDia = $this->horariosModulos[$diaKey] ?? null;
+        $horariosDelDia = \App\Helpers\ModulosHelper::getHorariosModulos()[$diaKey] ?? null;
 
         if (!$horariosDelDia || !isset($horariosDelDia[$numeroPrimerModulo])) {
             return false;
@@ -419,6 +339,8 @@ class ModulosActualesTable extends Component
             $prefijoDia = explode('.', $primeraPlanificacion->id_modulo)[0] ?? '';
 
             $todosModulos = Planificacion_Asignatura::where('id_asignatura', $planificacionActiva->id_asignatura)
+                ->where('id_horario', $planificacionActiva->id_horario)
+                ->where('id_espacio', $planificacionActiva->id_espacio)
                 ->where('id_modulo', 'LIKE', $prefijoDia . '.%')
                 ->pluck('id_modulo')
                 ->sort()
@@ -434,7 +356,7 @@ class ModulosActualesTable extends Component
                 'id_asignatura' => $planificacionActiva->id_asignatura,
                 'id_espacio' => $planificacionActiva->id_espacio,
                 'id_modulo' => $idModuloCompleto,
-                'run_profesor' => $planificacionActiva->asignatura->run_profesor ?? '',
+                'run_profesor' => $runProfesor ?? '',
                 'fecha_clase' => Carbon::now()->toDateString(),
                 'periodo' => $periodo,
                 'motivo' => 'No se registró ingreso después de 20 minutos del primer módulo programado',
@@ -470,16 +392,17 @@ class ModulosActualesTable extends Component
      */
     private function verificarClaseTerminoAntes($espacio, $numeroUltimoModulo, $moduloActual)
     {
-        if (!$moduloActual || !$numeroUltimoModulo) {
+        if (!$moduloActual) {
             return false;
         }
 
-        // Si estamos en el rango de módulos de la clase o antes del final
-        if ($moduloActual['numero'] <= $numeroUltimoModulo) {
+        $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($espacio);
+
+        // Si estamos en el rango de módulos de la clase o antes del final (o si no se pudo determinar el último módulo)
+        if (!$numeroUltimoModulo || $moduloActual['numero'] <= $numeroUltimoModulo) {
             // Verificar si hay una reserva del profesor que ya finalizó (con hora_salida)
-            $reservaFinalizada = Reserva::where('id_espacio', $espacio)
+            $reservaFinalizada = Reserva::whereIn('id_espacio', $espaciosEquiv)
                 ->where('fecha_reserva', Carbon::now()->toDateString())
-                ->whereNotNull('run_profesor')
                 ->where('estado', 'finalizada')
                 ->whereNotNull('hora_salida')
                 ->orderBy('created_at', 'desc')
@@ -490,8 +413,8 @@ class ModulosActualesTable extends Component
                 $horaActual = Carbon::now()->format('H:i:s');
                 $horaSalida = $reservaFinalizada->hora_salida;
 
-                // Si ya registró salida, la clase terminó antes
-                return $horaSalida < $horaActual || !empty($horaSalida);
+                // Si ya registró salida, la clase terminó antes / finalizó
+                return $horaSalida <= $horaActual || !empty($horaSalida);
             }
         }
 
@@ -524,35 +447,35 @@ class ModulosActualesTable extends Component
         $horaActual = Carbon::now()->format('H:i:s');
 
         // Si es fin de semana, no hay módulos
-        if ($diaActual === 'domingo' || $diaActual === 'sabado') {
+        if ($diaActual === 'domingo') {
             return null;
         }
 
-        $horariosDelDia = $this->horariosModulos[$diaActual] ?? null;
+        $horariosDelDia = ModulosHelper::getHorariosModulos()[$diaActual] ?? null;
         if (!$horariosDelDia) {
             return null;
         }
 
-        // Buscar en qué módulo estamos
+        // Buscar si estamos dentro de un módulo
         foreach ($horariosDelDia as $numeroModulo => $modulo) {
             if ($horaActual >= $modulo['inicio'] && $horaActual < $modulo['fin']) {
                 return [
                     'numero' => $numeroModulo,
                     'inicio' => $modulo['inicio'],
-                    'fin' => $modulo['fin'],
-                    'tipo' => 'modulo',
+                    'fin'    => $modulo['fin'],
+                    'tipo'   => 'modulo',
                 ];
             }
         }
 
-        // Si no estamos en un módulo, buscar el próximo módulo (estamos en break)
+        // Estamos en break — retornar el próximo módulo
         foreach ($horariosDelDia as $numeroModulo => $modulo) {
             if ($horaActual < $modulo['inicio']) {
                 return [
-                    'numero' => $numeroModulo,
-                    'inicio' => $modulo['inicio'],
-                    'fin' => $modulo['fin'],
-                    'tipo' => 'break',
+                    'numero'  => $numeroModulo,
+                    'inicio'  => $modulo['inicio'],
+                    'fin'     => $modulo['fin'],
+                    'tipo'    => 'break',
                     'mensaje' => 'Próximo Módulo',
                 ];
             }
@@ -582,10 +505,12 @@ class ModulosActualesTable extends Component
             'miercoles' => 'miercoles',
             'jueves' => 'jueves',
             'viernes' => 'viernes',
+            'sábado' => 'sabado',
+            'sabado' => 'sabado',
         ];
 
         $diaKey = $mapaDias[$diaKey] ?? $diaKey;
-        $horariosDelDia = $this->horariosModulos[$diaKey] ?? null;
+        $horariosDelDia = \App\Helpers\ModulosHelper::getHorariosModulos()[$diaKey] ?? null;
 
         if (!$horariosDelDia) {
             return null;
@@ -593,21 +518,23 @@ class ModulosActualesTable extends Component
 
         // Obtener todas las planificaciones futuras para este espacio hoy
         $prefijoDia = strtoupper(substr($diaKey, 0, 2));
-        $planificacionesFuturas = Planificacion_Asignatura::whereHas('horario', function ($q) use ($periodo) {
-            $q->where('periodo', $periodo);
-        })
-            ->where('id_espacio', $idEspacio)
-            ->where('id_modulo', 'like', $prefijoDia . '.%')
-            ->get()
-            ->map(function ($plan) {
-                $moduloParts = explode('.', $plan->id_modulo);
-                return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
+        $planificacionesFuturas = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+            ? Planificacion_Asignatura::whereHas('horario', function ($q) use ($periodo) {
+                $q->where('periodo', $periodo);
             })
-            ->filter(function ($numModulo) use ($moduloActualNumero) {
-                return $numModulo > $moduloActualNumero;
-            })
-            ->sort()
-            ->values();
+                ->where('id_espacio', $idEspacio)
+                ->where('id_modulo', 'like', $prefijoDia . '.%')
+                ->get()
+                ->map(function ($plan) {
+                    $moduloParts = explode('.', $plan->id_modulo);
+                    return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
+                })
+                ->filter(function ($numModulo) use ($moduloActualNumero) {
+                    return $numModulo > $moduloActualNumero;
+                })
+                ->sort()
+                ->values()
+            : collect();
 
         // Obtener reservas futuras
         $reservasFuturas = $reservasEspacio->filter(function ($reserva) {
@@ -652,7 +579,7 @@ class ModulosActualesTable extends Component
             $this->fechaActual = Carbon::now()->locale('es')->isoFormat('dddd, D [de] MMMM [de] YYYY');
 
             // Verificar si el periodo académico ha iniciado
-            $periodoActual = \App\Models\PeriodoAcademico::where('activo', true)->first();
+            $periodoActual = SemesterHelper::getPeriodoActual();
             if ($periodoActual && $periodoActual->noHaIniciado()) {
                 $this->periodoNoIniciado = true;
                 $this->nombrePeriodo = $periodoActual->nombre_completo;
@@ -679,6 +606,13 @@ class ModulosActualesTable extends Component
             // Obtener todos los pisos con sus espacios
             $pisosModels = Piso::with(['espacios'])->get();
             $this->pisos = $pisosModels;
+
+            // Pre-cargar conteo de asistencias del día agrupadas por espacio para mitigar N+1
+            $asistenciasHoyPorEspacio = Asistencia::where('estado', Asistencia::ESTADO_PRESENTE)
+                ->whereDate('created_at', Carbon::today())
+                ->selectRaw('id_espacio, count(*) as total')
+                ->groupBy('id_espacio')
+                ->pluck('total', 'id_espacio');
 
             // Resto del procesamiento existente...
             if ($this->moduloActual) {
@@ -714,6 +648,9 @@ class ModulosActualesTable extends Component
                     case 'viernes':
                         $prefijoDia = 'VI';
                         break;
+                    case 'sabado':
+                        $prefijoDia = 'SA';
+                        break;
                 }
 
                 $idModulo = $prefijoDia . '.' . $this->moduloActual['numero'];
@@ -728,19 +665,33 @@ class ModulosActualesTable extends Component
                 ]);
 
                 // 1. Obtener planificaciones activas para el módulo actual (OPTIMIZADO)
-                // Si es feriado, no cargar planificaciones regulares
+                // Si es feriado o la programación académica ya finalizó, no cargar planificaciones regulares
                 $planificacionesActivas = collect();
+                $planificacionesColaboradores = collect();
+                $todasLasPlanificaciones = collect();
                 if (!$this->esFeriado && $moduloDB && !$this->periodoNoIniciado) {
-                    $planificacionesActivas = Planificacion_Asignatura::where('id_modulo', $idModulo)
-                        ->whereHas('horario', function ($query) use ($periodo) {
-                            $query->where('periodo', $periodo);
-                        })
-                        ->with(['asignatura.profesor', 'horario.profesor', 'asignatura.carrera'])
-                        ->get()
-                        ->keyBy('id_espacio');
+                    if (SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)) {
+                        $planificacionesActivas = Planificacion_Asignatura::where('id_modulo', $idModulo)
+                            ->whereHas('horario', function ($query) use ($periodo) {
+                                $query->where('periodo', $periodo);
+                            })
+                            ->with(['asignatura.profesor', 'horario.profesor', 'asignatura.carrera'])
+                            ->get()
+                            ->keyBy('id_espacio');
 
+                        // Pre-cargar planificaciones del período SOLO para el día actual y espacios relevantes
+                        $idsEspacios = $this->pisos->flatMap(fn($p) => $p->espacios->pluck('id_espacio'));
+                        $todasLasPlanificaciones = Planificacion_Asignatura::with(['modulo'])
+                            ->whereIn('id_espacio', $idsEspacios)
+                            ->where('id_modulo', 'like', $prefijoDia . '.%')
+                            ->whereHas('horario', function ($q) use ($periodo) {
+                                $q->where('periodo', $periodo);
+                            })
+                            ->get()
+                            ->groupBy('id_asignatura');
+                    }
 
-                    // Obtener planificaciones de profesores colaboradores vigentes
+                    // Obtener planificaciones de profesores colaboradores vigentes del período actual
                     $planificacionesColaboradores = PlanificacionProfesorColaborador::with([
                         'profesorColaborador.profesor',
                         'profesorColaborador.asignatura.carrera',
@@ -751,49 +702,34 @@ class ModulosActualesTable extends Component
                         ->whereHas('profesorColaborador', function ($q) {
                             $q->activosYVigentes(Carbon::today());
                         })
-                        ->get();
-
-                    // Pre-cargar TODAS las planificaciones del período para optimizar búsquedas
-                    $todasLasPlanificaciones = Planificacion_Asignatura::with(['modulo'])
-                        ->whereHas('horario', function ($q) use ($periodo) {
-                            $q->where('periodo', $periodo);
-                        })
                         ->get()
-                        ->groupBy('id_asignatura');  // Agrupar por asignatura para búsqueda rápida
-                    // Pre-cargar planificaciones del período SOLO para el día actual y espacios relevantes
-                    $idsEspacios = $this->pisos->flatMap(fn($p) => $p->espacios->pluck('id_espacio'));
-                    $todasLasPlanificaciones = Planificacion_Asignatura::with(['modulo'])
-                        ->whereIn('id_espacio', $idsEspacios)
-                        ->where('id_modulo', 'like', $prefijoDia . '.%')
-                        ->whereHas('horario', function ($q) use ($periodo) {
-                            $q->where('periodo', $periodo);
-                        })
-                        ->get()
-                        ->groupBy('id_asignatura');
+                        ->filter(function ($plan) use ($periodo) {
+                            return $plan->profesorColaborador
+                                && SemesterHelper::perteneceColaboradorAPeriodo($plan->profesorColaborador, $periodo, $plan);
+                        });
                 } else {
-                    $planificacionesActivas = collect();
-                    $planificacionesColaboradores = collect();
-                    $todasLasPlanificaciones = collect();
                     $reservasProfesoresPendientes = collect();
                 }
 
                 // Obtener reservas activas de solicitantes para el día actual
+                // groupBy en lugar de keyBy para retener TODAS las reservas del espacio y filtrar por módulo activo
                 $reservasSolicitantes = Reserva::with(['solicitante'])
                     ->where('fecha_reserva', Carbon::now()->toDateString())
                     ->whereIn('estado', ['activa', 'programada'])
                     ->whereNotNull('run_solicitante')
                     ->get()
-                    ->keyBy('id_espacio');  // Indexar por espacio para búsqueda rápida
+                    ->groupBy('id_espacio');
 
                 // Obtener reservas de profesores para el día actual
                 // Solo considerar las que tienen entrada registrada (hora) y están ACTIVAS
+                // groupBy en lugar de keyBy para retener TODAS las reservas del espacio y filtrar por módulo activo
                 $reservasProfesores = Reserva::with(['profesor', 'asignatura', 'asignatura.carrera'])
                     ->where('fecha_reserva', Carbon::now()->toDateString())
                     ->where('estado', 'activa')  // Solo activas, no finalizadas
                     ->whereNotNull('run_profesor')
                     ->whereNotNull('hora')  // Solo las que el profesor sí entró
                     ->get()
-                    ->keyBy('id_espacio');  // Indexar por espacio para búsqueda rápida
+                    ->groupBy('id_espacio');
 
                 // [NUEVO] Obtener reservas de profesores PROGRAMADAS (pendientes de entrada) para el día actual
                 $reservasProfesoresPendientes = Reserva::with(['profesor', 'asignatura', 'asignatura.carrera'])
@@ -805,7 +741,8 @@ class ModulosActualesTable extends Component
 
 
                 // Crear índice de profesores que registraron entrada (para detectar cambios de sala)
-                $profesoresConEntrada = $reservasProfesores->pluck('run_profesor')->unique();
+                // flatten() es necesario porque $reservasProfesores ahora es un groupBy (Collection de Collections)
+                $profesoresConEntrada = $reservasProfesores->flatten()->pluck('run_profesor')->unique();
 
                 // [OPTIMIZACIÓN] Pre-cargar TODAS las reservas del día con entrada de profesor (para lookups O(1) en el loop)
                 // Esto evita el N+1 de Reserva::exists() por espacio
@@ -831,7 +768,7 @@ class ModulosActualesTable extends Component
                 $this->espacios = [];
                 $dias = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
                 $diaActual = $dias[Carbon::now()->dayOfWeek];
-                $horariosDelDia = $this->horariosModulos[$diaActual] ?? [];
+                $horariosDelDia = \App\Helpers\ModulosHelper::getHorariosModulos()[$diaActual] ?? [];
 
                 foreach ($this->pisos as $piso) {
                     $espaciosPiso = [];
@@ -841,15 +778,72 @@ class ModulosActualesTable extends Component
                         // Buscar si el espacio tiene una planificación activa (búsqueda O(1))
                         $planificacionActiva = $planificacionesActivas->get($espacio->id_espacio);
 
-                        // Buscar si el espacio tiene una reserva de solicitante (búsqueda O(1))
-                        $reservaSolicitante = $reservasSolicitantes->get($espacio->id_espacio);
+                        // Buscar si el espacio tiene una reserva de solicitante en el módulo actual
+                        // Se filtra por rango de módulos (o por hora como fallback) para evitar que
+                        // una reserva de otro bloque horario aparezca en el módulo que se está mostrando
+                        $reservaSolicitante = $reservasSolicitantes
+                            ->get($espacio->id_espacio, collect())
+                            ->first(function ($reserva) {
+                                $moduloActual = $this->moduloActual['numero'] ?? null;
+                                $ini = $reserva->modulo_inicio;
+                                $fin = $reserva->modulo_fin;
+                                if ($moduloActual !== null && $ini !== null && $fin !== null) {
+                                    return $moduloActual >= $ini && $moduloActual <= $fin;
+                                }
+                                // Fallback por hora si no tiene módulos definidos
+                                $horaActual = now()->format('H:i:s');
+                                $horaIni = $reserva->hora;
+                                $horaSal = $reserva->hora_salida;
+                                if ($horaIni && $horaSal) {
+                                    return $horaActual >= $horaIni && $horaActual <= $horaSal;
+                                }
+                                return true; // sin información de horario → incluir
+                            });
 
-                        // Buscar si el espacio tiene una reserva de profesor (búsqueda O(1))
-                        $reservaProfesor = $reservasProfesores->get($espacio->id_espacio);
+                        // Buscar si el espacio tiene una reserva activa de profesor en el módulo actual
+                        // Incluye espacios equivalentes (ej: TH-L08 y TH-09, TH-L09 y TH-30)
+                        $espaciosEquivActual = EspacioAliasHelper::obtenerEquivalentes($espacio->id_espacio);
+                        $reservasProfesorEspacio = collect();
+                        foreach ($espaciosEquivActual as $espIdEq) {
+                            if ($reservasProfesores->has($espIdEq)) {
+                                $reservasProfesorEspacio = $reservasProfesorEspacio->concat($reservasProfesores->get($espIdEq));
+                            }
+                        }
+                        $reservaProfesor = $reservasProfesorEspacio
+                            ->first(function ($reserva) {
+                                $moduloActual = $this->moduloActual['numero'] ?? null;
+                                $ini = $reserva->modulo_inicio;
+                                $fin = $reserva->modulo_fin;
+                                if ($moduloActual !== null && $ini !== null && $fin !== null) {
+                                    return $moduloActual >= $ini && $moduloActual <= $fin;
+                                }
+                                // Fallback por hora si no tiene módulos definidos
+                                $horaActual = now()->format('H:i:s');
+                                $horaIni = $reserva->hora;
+                                $horaSal = $reserva->hora_salida;
+                                if ($horaIni && $horaSal) {
+                                    return $horaActual >= $horaIni && $horaActual <= $horaSal;
+                                }
+                                return true; // sin información de horario → incluir
+                            });
 
-                        // [NUEVO] Buscar si el espacio tiene una reserva de profesor PENDIENTE (búsqueda O(1))
-                        $reservaProfesorPendiente = $reservasProfesoresPendientes->get($espacio->id_espacio)?->first();
-
+                        // Buscar si el espacio tiene una reserva de profesor PENDIENTE en el módulo actual
+                        $reservasProfesorPendEspacio = collect();
+                        foreach ($espaciosEquivActual as $espIdEq) {
+                            if ($reservasProfesoresPendientes->has($espIdEq)) {
+                                $reservasProfesorPendEspacio = $reservasProfesorPendEspacio->concat($reservasProfesoresPendientes->get($espIdEq));
+                            }
+                        }
+                        $reservaProfesorPendiente = $reservasProfesorPendEspacio
+                            ->first(function ($reserva) {
+                                $moduloActual = $this->moduloActual['numero'] ?? null;
+                                $ini = $reserva->modulo_inicio;
+                                $fin = $reserva->modulo_fin;
+                                if ($moduloActual !== null && $ini !== null && $fin !== null) {
+                                    return $moduloActual >= $ini && $moduloActual <= $fin;
+                                }
+                                return true; // sin módulos definidos → incluir (comportamiento anterior)
+                            });
 
 
                         $tieneClase = false;
@@ -1024,14 +1018,39 @@ class ModulosActualesTable extends Component
                                     $horaFin = substr($horaFin, 0, 5);
                                 }
 
+                                $codigoAsignatura = ($colaborador->asignatura && $colaborador->asignatura->codigo_asignatura)
+                                    ? $colaborador->asignatura->codigo_asignatura
+                                    : 'TEMP';
+                                $nombreAsignatura = ($colaborador->asignatura && $colaborador->asignatura->nombre_asignatura)
+                                    ? $colaborador->asignatura->nombre_asignatura
+                                    : ($colaborador->nombre_asignatura ?? $colaborador->nombre_asignatura_temporal ?? '-');
+                                $seccion = ($colaborador->asignatura && $colaborador->asignatura->seccion)
+                                    ? $colaborador->asignatura->seccion
+                                    : '-';
+                                $carrera = ($colaborador->asignatura && $colaborador->asignatura->carrera)
+                                    ? $colaborador->asignatura->carrera->nombre
+                                    : 'Asignatura Temporal';
+
+                                $nombreColab = $colaborador->profesor ? $colaborador->profesor->name : '-';
+                                $nombreTitular = null;
+                                if ($planificacionActiva) {
+                                    $titularTemp = $planificacionActiva->horario?->profesor?->name
+                                        ?? $planificacionActiva->asignatura?->profesor?->name
+                                        ?? null;
+                                    if ($titularTemp && $titularTemp !== $nombreColab) {
+                                        $nombreTitular = $titularTemp;
+                                    }
+                                }
+
                                 $datosClase = [
-                                    'codigo_asignatura' => 'TEMP',
-                                    'nombre_asignatura' => $colaborador->nombre_asignatura ?? $colaborador->nombre_asignatura_temporal ?? '-',
-                                    'seccion' => '-',
+                                    'codigo_asignatura' => $codigoAsignatura,
+                                    'nombre_asignatura' => $nombreAsignatura,
+                                    'seccion' => $seccion,
                                     'profesor' => [
-                                        'name' => $colaborador->profesor ? $colaborador->profesor->name : '-',
+                                        'name' => $nombreColab,
                                     ],
-                                    'carrera' => ($colaborador->asignatura && $colaborador->asignatura->carrera) ? $colaborador->asignatura->carrera->nombre : 'Asignatura Temporal',
+                                    'profesor_titular' => $nombreTitular,
+                                    'carrera' => $carrera,
                                     'modulo_inicio' => $this->moduloActual['numero'] ?? '--',
                                     'modulo_fin' => $this->moduloActual['numero'] ?? '--',
                                     'hora_inicio' => $horaInicio,
@@ -1053,9 +1072,9 @@ class ModulosActualesTable extends Component
                             }
                         }
 
-                        // PRIORIDAD 2: Solo procesar planificación del espacio si NO hay reserva de profesor
-                        // Esto evita confusión cuando el profesor está dando otra clase
-                        if ($planificacionActiva && $planificacionActiva->asignatura && !$reservaProfesor) {
+                        // PRIORIDAD 2: Solo procesar planificación del espacio si NO hay reserva de profesor y NO hay colaborador asignado
+                        // Esto evita confusión cuando el profesor está dando otra clase o la sala la dicta un colaborador
+                        if (!$datosClase && $planificacionActiva && $planificacionActiva->asignatura && !$reservaProfesor) {
                             $tieneClase = true;
 
                             // Obtener todas las planificaciones de esta asignatura usando datos pre-cargados
@@ -1161,8 +1180,9 @@ class ModulosActualesTable extends Component
                             $tieneReservaProfesor = true;
 
                             if ($reservaProfesor->asignatura && $reservaProfesor->tipo_reserva !== 'espontanea') {
-                                // Buscar las planificaciones de ESTA asignatura (no del espacio)
+                                // Buscar las planificaciones de ESTA asignatura en ESTE espacio
                                 $planificacionesReserva = Planificacion_Asignatura::where('id_asignatura', $reservaProfesor->asignatura->id_asignatura)
+                                    ->where('id_espacio', $reservaProfesor->id_espacio)
                                     ->whereHas('horario', function ($q) use ($periodo) {
                                         $q->where('periodo', $periodo);
                                     })
@@ -1172,6 +1192,20 @@ class ModulosActualesTable extends Component
                                         $moduloParts = explode('.', $planificacion->id_modulo);
                                         return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
                                     });
+
+                                // Si no hay planificación regular, buscar en planificaciones de profesores colaboradores
+                                if ($planificacionesReserva->isEmpty()) {
+                                    $planificacionesReserva = PlanificacionProfesorColaborador::where('id_espacio', $reservaProfesor->id_espacio)
+                                        ->whereHas('profesorColaborador', function ($q) use ($reservaProfesor) {
+                                            $q->where('id_asignatura', $reservaProfesor->id_asignatura);
+                                        })
+                                        ->with('modulo')
+                                        ->get()
+                                        ->sortBy(function ($planificacion) {
+                                            $moduloParts = explode('.', $planificacion->id_modulo);
+                                            return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
+                                        });
+                                }
 
                                 $inscritos = $planificacionesReserva->first()->inscritos ?? null;
 
@@ -1370,11 +1404,22 @@ class ModulosActualesTable extends Component
                             // Obtener los números de módulos para verificar estado
                             $planificacionesAsignatura = $todasLasPlanificaciones
                                 ->get($planificacionActiva->id_asignatura, collect())
+                                ->filter(function ($p) use ($espaciosEquivActual) {
+                                    return in_array($p->id_espacio, $espaciosEquivActual);
+                                })
                                 ->sortBy(function ($planificacion) {
                                     $moduloParts = explode('.', $planificacion->id_modulo);
 
                                     return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
                                 });
+                            if ($planificacionesAsignatura->isEmpty()) {
+                                $planificacionesAsignatura = $todasLasPlanificaciones
+                                    ->get($planificacionActiva->id_asignatura, collect())
+                                    ->sortBy(function ($planificacion) {
+                                        $moduloParts = explode('.', $planificacion->id_modulo);
+                                        return isset($moduloParts[1]) ? (int) $moduloParts[1] : 0;
+                                    });
+                            }
 
                             if ($planificacionesAsignatura->isNotEmpty()) {
                                 $moduloInicio = $planificacionesAsignatura->first();
@@ -1520,11 +1565,8 @@ class ModulosActualesTable extends Component
                             $tieneReservaPendiente = false;
                         }
 
-                        // Obtener conteo de asistencia actual para este espacio
-                        $asistenciaActual = Asistencia::where('id_espacio', $espacio->id_espacio)
-                            ->where('estado', Asistencia::ESTADO_PRESENTE)
-                            ->whereDate('created_at', Carbon::today())
-                            ->count();
+                        // Obtener conteo de asistencia actual para este espacio (optimizado O(1))
+                        $asistenciaActual = $asistenciasHoyPorEspacio->get($espacio->id_espacio, 0);
 
                         $espaciosPiso[] = [
                             'id_espacio' => $espacio->id_espacio ?? 'N/A',
@@ -1539,7 +1581,7 @@ class ModulosActualesTable extends Component
                                 ? $datosClase['inscritos']
                                 : (($tieneReservaProfesor ?? false) && !empty($datosProfesor['inscritos']) ? $datosProfesor['inscritos'] : 0),
                             // Capacidad máxima de la sala (siempre desde el espacio)
-                            'capacidad_maxima' => $espacio->capacidad_maxima ?? 0,
+                            'capacidad_maxima' => ($espacio->capacidad_maxima && $espacio->capacidad_maxima > 0) ? $espacio->capacidad_maxima : ($espacio->puestos_disponibles ?? 0),
                             // Mostrar información de clase siempre que exista, independientemente del estado
                             'tiene_clase' => $tieneClase ?? false,
                             'tiene_reserva_solicitante' => $tieneReservaSolicitante ?? false,
@@ -1592,11 +1634,8 @@ class ModulosActualesTable extends Component
                             Log::info('ModulosActuales - Procesando espacio: ' . ($espacio->id_espacio ?? 'SIN_ID'));
 
                             try {
-                                // Obtener conteo de asistencia actual para este espacio
-                                $asistenciaActual = Asistencia::where('id_espacio', $espacio->id_espacio)
-                                    ->where('estado', Asistencia::ESTADO_PRESENTE)
-                                    ->whereDate('created_at', Carbon::today())
-                                    ->count();
+                                // Obtener conteo de asistencia actual para este espacio (optimizado O(1))
+                                $asistenciaActual = $asistenciasHoyPorEspacio->get($espacio->id_espacio, 0);
 
                                 $espaciosPiso[] = [
                                     'id_espacio' => $espacio->id_espacio ?? 'N/A',
@@ -1606,7 +1645,7 @@ class ModulosActualesTable extends Component
                                     'puestos_disponibles' => $espacio->puestos_disponibles ?? 0,
                                     'asistencia_actual' => $asistenciaActual,
                                     'total_inscritos' => 0,
-                                    'capacidad_maxima' => $espacio->capacidad_maxima ?? 0,
+                                    'capacidad_maxima' => ($espacio->capacidad_maxima && $espacio->capacidad_maxima > 0) ? $espacio->capacidad_maxima : ($espacio->puestos_disponibles ?? 0),
                                     'tiene_clase' => false,
                                     'tiene_reserva_solicitante' => false,
                                     'tiene_reserva_profesor' => false,
@@ -1849,8 +1888,8 @@ class ModulosActualesTable extends Component
         $diaActual = $dias[Carbon::now()->dayOfWeek];
         $horaActual = Carbon::now()->format('H:i:s');
 
-        if (isset($this->horariosModulos[$diaActual])) {
-            foreach ($this->horariosModulos[$diaActual] as $numeroModulo => $horario) {
+        if (isset(\App\Helpers\ModulosHelper::getHorariosModulos()[$diaActual])) {
+            foreach (\App\Helpers\ModulosHelper::getHorariosModulos()[$diaActual] as $numeroModulo => $horario) {
                 if ($horaActual < $horario['inicio']) {
                     return $numeroModulo;
                 }
@@ -1866,8 +1905,8 @@ class ModulosActualesTable extends Component
         $diaActual = $dias[Carbon::now()->dayOfWeek];
         $horaActual = Carbon::now()->format('H:i:s');
 
-        if (isset($this->horariosModulos[$diaActual])) {
-            foreach ($this->horariosModulos[$diaActual] as $numeroModulo => $horario) {
+        if (isset(\App\Helpers\ModulosHelper::getHorariosModulos()[$diaActual])) {
+            foreach (\App\Helpers\ModulosHelper::getHorariosModulos()[$diaActual] as $numeroModulo => $horario) {
                 if ($horaActual < $horario['inicio']) {
                     return $horario;
                 }

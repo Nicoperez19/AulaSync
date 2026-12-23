@@ -7,8 +7,13 @@ use App\Models\Profesor;
 use Illuminate\Http\Request;
 use App\Models\Universidad;
 use App\Models\Espacio;
+use App\Models\Planificacion_Asignatura;
+use App\Helpers\SemesterHelper;
 use App\Mail\ConfirmacionReserva;
 use App\Mail\ConfirmacionDevolucion;
+use App\Services\ComprobanteReservaService;
+use App\Exports\ReservasExport;
+use Maatwebsite\Excel\Facades\Excel;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -19,13 +24,21 @@ class ReservasController extends Controller
 
     public function index()
     {
-        $reservas = Reserva::with(['user', 'espacio.piso.facultad.universidad'])->paginate(10);
+        $reservas = Reserva::with(['user', 'espacio.piso.facultad.universidad'])->paginate(20);
         $universidades = Universidad::all();
         $espaciosDisponibles = Espacio::where('estado', 'disponible')
             ->with('piso.facultad.universidad')
             ->get();
 
-        return view('layouts.reservations.reservations_index', compact('reservas', 'universidades', 'espaciosDisponibles'));
+        return view('reservas.index', compact('reservas', 'universidades', 'espaciosDisponibles'));
+    }
+
+    /**
+     * Vista dedicada de Solicitudes y Reservas (Ocupación de Externos + Docentes)
+     */
+    public function solicitudesReservas()
+    {
+        return view('reservas.solicitudes-reservas');
     }
 
     public function create()
@@ -35,7 +48,7 @@ class ReservasController extends Controller
             ->with('piso.facultad.universidad')
             ->get();
 
-        return view('layouts.reservations.reservations_create', compact('universidades', 'espaciosDisponibles'));
+        return view('reservas.index', compact('universidades', 'espaciosDisponibles'));
     }
 
 
@@ -77,7 +90,8 @@ class ReservasController extends Controller
             'id_asignatura' => $request->input('id_asignatura'),
             'modulos' => $modulos,
             'estado' => 'activa',
-            'tipo_reserva' => 'directa', // Marcar como directa para diferenciarla de espontanea/clase
+            'tipo_reserva' => 'directa',
+            'creado_por' => auth()->user() ? auth()->user()->name . ' (' . (auth()->user()->run ?? 'Admin') . ')' : 'Sistema', // Marcar como directa para diferenciarla de espontanea/clase
         ];
 
         // Mapear run a la columna adecuada
@@ -86,6 +100,41 @@ class ReservasController extends Controller
         } else {
             // Si es usuario o solicitante, lo registramos como solicitante
             $reservaData['run_solicitante'] = $run;
+        }
+
+        // VALIDAR QUE NO EXISTA UNA CLASE PROGRAMADA EN ESTE ESPACIO Y HORARIO
+        $horaReserva = Carbon::parse($request->hora)->format('H:i:s');
+        $fechaReserva = Carbon::parse($request->fecha_reserva);
+        $diasSemana = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+        $diaReserva = $diasSemana[$fechaReserva->dayOfWeek];
+        $periodoActual = SemesterHelper::getCurrentPeriod($fechaReserva);
+
+        if (SemesterHelper::estaProgramacionAcademicaVigente($fechaReserva, $periodoActual)) {
+            $queryConflicto = Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
+                ->where('id_espacio', $request->id_espacio)
+                ->whereHas('horario', fn ($q) => $q->where('periodo', $periodoActual))
+                ->whereHas('modulo', fn ($q) => $q
+                    ->where('dia', $diaReserva)
+                    ->where('hora_inicio', '<=', $horaReserva)
+                    ->where('hora_termino', '>', $horaReserva)
+                );
+
+            if (Planificacion_Asignatura::tieneColumnaVigencia()) {
+                $queryConflicto->vigentesEn($fechaReserva);
+            }
+
+            $claseConflicto = $queryConflicto->first();
+
+            if ($claseConflicto) {
+                $nombreAsig = $claseConflicto->asignatura->nombre_asignatura ?? 'Clase programada';
+                $horaInicio = $claseConflicto->modulo->hora_inicio ?? '-';
+                $horaTermino = $claseConflicto->modulo->hora_termino ?? '-';
+                Log::info("⛔ Reserva (store) bloqueada por clase programada en espacio {$request->id_espacio}, hora {$horaReserva}, período {$periodoActual}");
+
+                return redirect()->route('reservas.index')->withErrors([
+                    'clase_programada' => "No es posible realizar la reserva: el espacio tiene una clase programada ({$nombreAsig}) en el horario {$horaInicio} - {$horaTermino} del período {$periodoActual}.",
+                ]);
+            }
         }
 
         $reserva = Reserva::create($reservaData);
@@ -262,5 +311,61 @@ class ReservasController extends Controller
             \Log::error('Error al verificar estados de espacios: ' . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * Generar y descargar/visualizar comprobante de reserva en formato PDF
+     */
+    public function descargarComprobante($id_reserva, Request $request, ComprobanteReservaService $comprobanteService)
+    {
+        $reserva = Reserva::with(['profesor', 'solicitante', 'espacio.piso.facultad.universidad', 'asignatura'])
+            ->findOrFail($id_reserva);
+
+        $descargar = $request->boolean('download', false);
+
+        return $comprobanteService->responderPdf($reserva, $descargar);
+    }
+
+    /**
+     * Exportar reservas filtradas y resumen de ocupación a Excel
+     */
+    public function exportExcel(Request $request)
+    {
+        $fechaInicio = $request->get('fecha_inicio', '');
+        $fechaFin = $request->get('fecha_fin', '');
+        $tipoEspacio = $request->get('tipo_espacio', '');
+        $tipoSolicitante = $request->get('tipo_solicitante', '');
+        $estado = $request->get('estado', '');
+        $search = trim((string) $request->get('search', ''));
+
+        $query = \App\Livewire\ReservationsTable::construirQuery(
+            $tipoEspacio,
+            $tipoSolicitante,
+            $fechaInicio,
+            $fechaFin,
+            $estado,
+            $search,
+            true
+        )->with(['profesor', 'solicitante', 'espacio.piso.facultad', 'asignatura']);
+
+        $reservas = $query->orderBy('fecha_reserva', 'desc')
+                          ->orderBy('hora', 'asc')
+                          ->get();
+
+        $metricas = \App\Livewire\ReservationsTable::calcularMetricasOcupacion(
+            $reservas,
+            $tipoEspacio,
+            $fechaInicio,
+            $fechaFin,
+            $tipoSolicitante
+        );
+
+        $tipoEtiqueta = $tipoEspacio ? strtolower(str_replace(' ', '_', $tipoEspacio)) . '_' : '';
+        $nombreArchivo = 'reporte_reservas_ocupacion_' . $tipoEtiqueta . now()->format('Ymd_His') . '.xlsx';
+
+        return Excel::download(
+            new ReservasExport($reservas, $tipoEspacio, $fechaInicio, $fechaFin, $metricas),
+            $nombreArchivo
+        );
     }
 }

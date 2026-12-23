@@ -1,378 +1,151 @@
-// ========================================
-// CONFIGURACIÓN Y VARIABLES GLOBALES
-// ========================================
-let autoRefreshInterval;
-let autoRefreshEnabled = true;
-let moduloActual = null;
-let moduloCheckInterval;
+let activeTabOcupacion = 'todos';
+let activeMainTab = 'ocupacion';
+let statusClasesChartInstance = null;
+let escuelasChartInstance = null;
+window.carouselAutoplayInterval = null;
 
-// Configuración de horarios de módulos
-window.horariosModulos = window.horariosModulos || {
-    'lunes': {
-        1: { inicio: '08:10:00', fin: '09:00:00' },
-        2: { inicio: '09:10:00', fin: '10:00:00' },
-        3: { inicio: '10:10:00', fin: '11:00:00' },
-        4: { inicio: '11:10:00', fin: '12:00:00' },
-        5: { inicio: '12:10:00', fin: '13:00:00' },
-        6: { inicio: '13:10:00', fin: '14:00:00' },
-        7: { inicio: '14:10:00', fin: '15:00:00' },
-        8: { inicio: '15:10:00', fin: '16:00:00' },
-        9: { inicio: '16:10:00', fin: '17:00:00' },
-        10: { inicio: '17:10:00', fin: '18:00:00' },
-        11: { inicio: '18:10:00', fin: '19:00:00' },
-        12: { inicio: '19:10:00', fin: '20:00:00' },
-        13: { inicio: '20:10:00', fin: '21:00:00' },
-        14: { inicio: '21:10:00', fin: '22:00:00' },
-        15: { inicio: '22:10:00', fin: '23:00:00' }
-    },
-    'martes': {
-        1: { inicio: '08:10:00', fin: '09:00:00' },
-        2: { inicio: '09:10:00', fin: '10:00:00' },
-        3: { inicio: '10:10:00', fin: '11:00:00' },
-        4: { inicio: '11:10:00', fin: '12:00:00' },
-        5: { inicio: '12:10:00', fin: '13:00:00' },
-        6: { inicio: '13:10:00', fin: '14:00:00' },
-        7: { inicio: '14:10:00', fin: '15:00:00' },
-        8: { inicio: '15:10:00', fin: '16:00:00' },
-        9: { inicio: '16:10:00', fin: '17:00:00' },
-        10: { inicio: '17:10:00', fin: '18:00:00' },
-        11: { inicio: '18:10:00', fin: '19:00:00' },
-        12: { inicio: '19:10:00', fin: '20:00:00' },
-        13: { inicio: '20:10:00', fin: '21:00:00' },
-        14: { inicio: '21:10:00', fin: '22:00:00' },
-        15: { inicio: '22:10:00', fin: '23:00:00' }
-    },
-    'miercoles': {
-        1: { inicio: '08:10:00', fin: '09:00:00' },
-        2: { inicio: '09:10:00', fin: '10:00:00' },
-        3: { inicio: '10:10:00', fin: '11:00:00' },
-        4: { inicio: '11:10:00', fin: '12:00:00' },
-        5: { inicio: '12:10:00', fin: '13:00:00' },
-        6: { inicio: '13:10:00', fin: '14:00:00' },
-        7: { inicio: '14:10:00', fin: '15:00:00' },
-        8: { inicio: '15:10:00', fin: '16:00:00' },
-        9: { inicio: '16:10:00', fin: '17:00:00' },
-        10: { inicio: '17:10:00', fin: '18:00:00' },
-        11: { inicio: '18:10:00', fin: '19:00:00' },
-        12: { inicio: '19:10:00', fin: '20:00:00' },
-        13: { inicio: '20:10:00', fin: '21:00:00' },
-        14: { inicio: '21:10:00', fin: '22:00:00' },
-        15: { inicio: '22:10:00', fin: '23:00:00' }
-    },
-    'jueves': {
-        1: { inicio: '08:10:00', fin: '09:00:00' },
-        2: { inicio: '09:10:00', fin: '10:00:00' },
-        3: { inicio: '10:10:00', fin: '11:00:00' },
-        4: { inicio: '11:10:00', fin: '12:00:00' },
-        5: { inicio: '12:10:00', fin: '13:00:00' },
-        6: { inicio: '13:10:00', fin: '14:00:00' },
-        7: { inicio: '14:10:00', fin: '15:00:00' },
-        8: { inicio: '15:10:00', fin: '16:00:00' },
-        9: { inicio: '16:10:00', fin: '17:00:00' },
-        10: { inicio: '17:10:00', fin: '18:00:00' },
-        11: { inicio: '18:10:00', fin: '19:00:00' },
-        12: { inicio: '19:10:00', fin: '20:00:00' },
-        13: { inicio: '20:10:00', fin: '21:00:00' },
-        14: { inicio: '21:10:00', fin: '22:00:00' },
-        15: { inicio: '22:10:00', fin: '23:00:00' }
-    },
-    'viernes': {
-        1: { inicio: '08:10:00', fin: '09:00:00' },
-        2: { inicio: '09:10:00', fin: '10:00:00' },
-        3: { inicio: '10:10:00', fin: '11:00:00' },
-        4: { inicio: '11:10:00', fin: '12:00:00' },
-        5: { inicio: '12:10:00', fin: '13:00:00' },
-        6: { inicio: '13:10:00', fin: '14:00:00' },
-        7: { inicio: '14:10:00', fin: '15:00:00' },
-        8: { inicio: '15:10:00', fin: '16:00:00' },
-        9: { inicio: '16:10:00', fin: '17:00:00' },
-        10: { inicio: '17:10:00', fin: '18:00:00' },
-        11: { inicio: '18:10:00', fin: '19:00:00' },
-        12: { inicio: '19:10:00', fin: '20:00:00' },
-        13: { inicio: '20:10:00', fin: '21:00:00' },
-        14: { inicio: '21:10:00', fin: '22:00:00' },
-        15: { inicio: '22:10:00', fin: '23:00:00' }
-    }
-};
-
-// ========================================
-// FUNCIÓN DE NOTIFICACIONES
-// ========================================
-function mostrarNotificacion(mensaje, tipo = 'info', duracion = 3000) {
-    // Crear el elemento de notificación
-    const notificacion = document.createElement('div');
-    notificacion.className = `fixed top-4 right-4 z-50 px-6 py-4 rounded-lg shadow-lg transform transition-all duration-300 translate-x-full`;
-
-    // Configurar colores según el tipo
-    let bgColor, textColor, icon;
-    switch (tipo) {
-        case 'success':
-            bgColor = 'bg-green-500';
-            textColor = 'text-white';
-            icon = '✓';
-            break;
-        case 'error':
-            bgColor = 'bg-red-500';
-            textColor = 'text-white';
-            icon = '✗';
-            break;
-        case 'warning':
-            bgColor = 'bg-yellow-500';
-            textColor = 'text-white';
-            icon = '⚠';
-            break;
-        default:
-            bgColor = 'bg-blue-500';
-            textColor = 'text-white';
-            icon = 'ℹ';
+document.addEventListener('DOMContentLoaded', function() {
+    const configEl = document.getElementById('dashboard-config');
+    if (configEl) {
+        window.DashboardConfig = {
+            horariosActualRoute: configEl.dataset.horariosActualRoute,
+            ocupacionDatosRoute: configEl.dataset.ocupacionDatosRoute,
+            statusClasesRoute: configEl.dataset.statusClasesRoute,
+            controlDocenteRoute: configEl.dataset.controlDocenteRoute || '/clases-no-realizadas',
+            horariosModulos: JSON.parse(configEl.dataset.horariosModulos)
+        };
     }
 
-    notificacion.className += ` ${bgColor} ${textColor}`;
-    notificacion.innerHTML = `
-        <div class="flex items-center gap-3">
-            <span class="text-lg font-bold">${icon}</span>
-            <span>${mensaje}</span>
-        </div>
-    `;
+    if (window.DashboardConfig) {
+        window.horariosModulos = window.DashboardConfig.horariosModulos;
+    }
 
-    // Agregar al DOM
-    document.body.appendChild(notificacion);
+    cargarHorarioActual();
+    cargarOcupacionGrid(activeTabOcupacion);
+    cargarStatusClases('hoy');
 
-    // Animar entrada
-    setTimeout(() => {
-        notificacion.classList.remove('translate-x-full');
-    }, 100);
+    setInterval(function() {
+        if (document.hidden) return;
+        cargarHorarioActual();
+        cargarOcupacionGrid(activeTabOcupacion, true);
+    }, 20000);
 
-    // Auto-remover después del tiempo especificado
-    setTimeout(() => {
-        notificacion.classList.add('translate-x-full');
-        setTimeout(() => {
-            if (notificacion.parentNode) {
-                notificacion.parentNode.removeChild(notificacion);
+    actualizarModalReloj();
+    setInterval(actualizarModalReloj, 1000);
+
+    // Restaurar estado minimizado del reloj si el usuario lo guardó
+    if (localStorage.getItem('dashboard_reloj_minimizado') === '1') {
+        toggleModalReloj(true);
+    }
+});
+
+function switchMainDashboardTab(tabName) {
+    if (activeMainTab === tabName) return;
+
+    document.querySelectorAll('.main-dashboard-tab-btn').forEach(btn => {
+        btn.classList.remove('bg-[#D12420]', 'text-white', 'shadow-xs');
+        btn.classList.add('bg-slate-50', 'text-slate-600', 'hover:bg-slate-100');
+    });
+
+    const activeBtn = document.getElementById(`main-tab-btn-${tabName}`);
+    if (activeBtn) {
+        activeBtn.classList.remove('bg-slate-50', 'text-slate-600', 'hover:bg-slate-100');
+        activeBtn.classList.add('bg-[#D12420]', 'text-white', 'shadow-xs');
+    }
+
+    document.querySelectorAll('.main-dashboard-tab-content').forEach(content => {
+        content.classList.add('hidden');
+    });
+
+    const targetContent = document.getElementById(`main-tab-${tabName}-content`);
+    if (targetContent) {
+        targetContent.classList.remove('hidden');
+    }
+
+    activeMainTab = tabName;
+
+    if (tabName === 'status-clases') {
+        cargarStatusClases('hoy');
+    }
+}
+
+function startCarouselAutoplay() {
+    stopCarouselAutoplay();
+    const container = document.getElementById('carousel-container');
+    if (!container) return;
+
+    const total = parseInt(container.getAttribute('data-total-slides') || '1');
+    if (total <= 1) return;
+
+    window.carouselAutoplayInterval = setInterval(nextSlide, 7500);
+}
+
+function stopCarouselAutoplay() {
+    if (window.carouselAutoplayInterval) {
+        clearInterval(window.carouselAutoplayInterval);
+        window.carouselAutoplayInterval = null;
+    }
+}
+
+function prevSlide() {
+    const container = document.getElementById('carousel-container');
+    if (!container) return;
+
+    let current = parseInt(container.getAttribute('data-current-slide') || '0');
+    const total = parseInt(container.getAttribute('data-total-slides') || '1');
+
+    current = current > 0 ? current - 1 : total - 1;
+
+    container.setAttribute('data-current-slide', current);
+    updateCarouselState(container, current, total);
+    startCarouselAutoplay();
+}
+
+function nextSlide() {
+    const container = document.getElementById('carousel-container');
+    if (!container) return;
+
+    let current = parseInt(container.getAttribute('data-current-slide') || '0');
+    const total = parseInt(container.getAttribute('data-total-slides') || '1');
+
+    current = current < total - 1 ? current + 1 : 0;
+
+    container.setAttribute('data-current-slide', current);
+    updateCarouselState(container, current, total);
+    startCarouselAutoplay();
+}
+
+function goToSlide(index) {
+    const container = document.getElementById('carousel-container');
+    if (!container) return;
+
+    const total = parseInt(container.getAttribute('data-total-slides') || '1');
+
+    container.setAttribute('data-current-slide', index);
+    updateCarouselState(container, index, total);
+    startCarouselAutoplay();
+}
+
+function updateCarouselState(container, current, total) {
+    const slides = document.getElementById('carousel-slides');
+    if (slides) {
+        slides.style.transform = `translateX(-${current * 100}%)`;
+    }
+
+    const pageEl = document.getElementById('carousel-page-label');
+    if (pageEl) {
+        pageEl.textContent = String(current + 1);
+    }
+
+    for (let i = 0; i < total; i++) {
+        const ind = document.getElementById(`indicator-${i}`);
+        if (ind) {
+            if (i === current) {
+                ind.className = 'h-2 rounded-full transition-all duration-200 bg-[#D12420] w-6';
+            } else {
+                ind.className = 'h-2 rounded-full transition-all duration-200 bg-slate-200 w-2 hover:bg-slate-300';
             }
-        }, 300);
-    }, duracion);
-}
-
-// ========================================
-// SISTEMA DE AUTO-REFRESH MEJORADO
-// ========================================
-
-function iniciarAutoRefresh() {
-    if (!autoRefreshEnabled) return;
-
-    if (autoRefreshInterval) {
-        clearInterval(autoRefreshInterval);
-    }
-
-    autoRefreshInterval = setInterval(function () {
-        actualizarDashboard();
-    }, 30000);
-
-}
-
-function detenerAutoRefresh() {
-    if (autoRefreshInterval) {
-        clearInterval(autoRefreshInterval);
-        autoRefreshInterval = null;
-    }
-}
-
-function actualizarDashboard() {
-    mostrarIndicadorActualizacion();
-
-    return fetch('/dashboard/widget-data', {
-        method: 'GET',
-        headers: {
-            'X-Requested-With': 'XMLHttpRequest',
-            'Accept': 'application/json',
-        },
-        credentials: 'same-origin'
-    })
-    .then(response => {
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
         }
-        return response.json();
-    })
-    .then(data => {
-        actualizarWidgets(data);
-        mostrarNotificacion('Dashboard actualizado', 'success', 2000);
-    })
-    .catch(error => {
-        console.error('Error actualizando dashboard:', error);
-        mostrarNotificacion('Error al actualizar el dashboard', 'error', 3000);
-    });
-}
-
-function mostrarIndicadorActualizacion() {
-    let indicador = document.getElementById('auto-refresh-indicator');
-    if (!indicador) {
-        indicador = document.createElement('div');
-        indicador.id = 'auto-refresh-indicator';
-        indicador.className = 'fixed top-4 left-4 bg-blue-500 text-white px-4 py-2 rounded-lg shadow-lg z-50';
-        indicador.textContent = 'Actualizando...';
-        document.body.appendChild(indicador);
-    }
-    if (indicador) indicador.style.display = 'block';
-    setTimeout(() => {
-        if (indicador) indicador.style.display = 'none';
-    }, 2000);
-}
-
-// ========================================
-// FUNCIONES DE ACTUALIZACIÓN DE WIDGETS
-// ========================================
-
-// Función principal de actualización de widgets
-function actualizarWidgets(data) {
-    const errores = [];
-
-    // Actualizar KPIs con manejo individual de errores
-    try {
-        actualizarKPIs(data);
-    } catch (error) {
-        errores.push('Error actualizando KPIs: ' + error.message);
-    }
-
-    // Actualizar gráficos con manejo individual
-    try {
-        if (window.graficoBarras && data.usoPorDia) {
-            actualizarGraficoBarras(data.usoPorDia);
-        }
-    } catch (error) {
-        errores.push('Error actualizando gráfico de barras: ' + error.message);
-    }
-
-    try {
-        if (window.graficoMensual && data.evolucionMensual) {
-            actualizarGraficoEvolucionMensual(data.evolucionMensual);
-        }
-    } catch (error) {
-        errores.push('Error actualizando gráfico mensual: ' + error.message);
-    }
-
-    try {
-        if (window.graficoCircularSalas && data.salasOcupadas) {
-            actualizarGraficoCircularSalas(data.salasOcupadas);
-        }
-    } catch (error) {
-        errores.push('Error actualizando gráfico circular: ' + error.message);
-    }
-
-    // Ocultar indicadores de carga
-    ocultarCargando();
-
-    // Mostrar errores si los hay
-    if (errores.length > 0) {
-        console.error('Errores durante la actualización:', errores);
-    }
-}
-
-// Función para actualizar todos los KPIs
-function actualizarKPIs(data) {
-    if (!data) return;
-
-    // KPIs are handled in the inline script in dashboard.blade.php
-    // This function is kept for compatibility but doesn't update any elements
-    // since ocupacionSemanal and ocupacionMensual are updated there
-}
-
-function actualizarKPI(id, valor) {
-    const elemento = document.getElementById(id);
-    if (elemento) {
-        elemento.textContent = valor;
-        // Agregar animación temporal
-        elemento.classList.add('kpi-value', 'updating');
-        setTimeout(() => {
-            elemento.classList.remove('updating');
-        }, 500);
-    }
-}
-
-function actualizarGraficoBarras(usoPorDia) {
-    if (window.graficoBarras && usoPorDia) {
-        window.graficoBarras.data.labels = Object.keys(usoPorDia.datos || {});
-        window.graficoBarras.data.datasets[0].data = Object.values(usoPorDia.datos || {});
-        window.graficoBarras.update();
-    }
-}
-
-function actualizarGraficoEvolucionMensual(evolucionMensual) {
-    if (window.graficoMensual && evolucionMensual) {
-        window.graficoMensual.data.labels = evolucionMensual.dias || [];
-        window.graficoMensual.data.datasets[0].data = evolucionMensual.ocupacion || [];
-        window.graficoMensual.update();
-    }
-}
-
-function actualizarGraficoCircularSalas(salasOcupadas) {
-    if (window.graficoCircularSalas && salasOcupadas) {
-        const ocupadas = salasOcupadas.ocupadas || 0;
-        const libres = salasOcupadas.libres || 0;
-
-        window.graficoCircularSalas.data.datasets[0].data = [ocupadas, libres];
-        window.graficoCircularSalas.update();
-
-        // Actualizar el texto de salas ocupadas
-        const elementoSalas = document.getElementById('salas-ocupadas');
-        if (elementoSalas) {
-            elementoSalas.textContent = `${ocupadas} de ${ocupadas + libres} ocupadas`;
-        }
-    }
-}
-
-// ========================================
-// FUNCIONES DE CARGA Y UTILIDADES
-// ========================================
-
-function mostrarCargando() {
-    const widgets = document.querySelectorAll('.bg-white.rounded-xl.shadow-lg');
-    widgets.forEach(widget => {
-        const loadingDiv = document.createElement('div');
-        loadingDiv.className = 'absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center rounded-xl';
-        loadingDiv.innerHTML = '<div class="w-8 h-8 border-b-2 border-blue-600 rounded-full animate-spin"></div>';
-        widget.style.position = 'relative';
-        widget.appendChild(loadingDiv);
-    });
-}
-
-function ocultarCargando() {
-    const widgets = document.querySelectorAll('.bg-white.rounded-xl.shadow-lg');
-    widgets.forEach(widget => {
-        const loading = widget.querySelector('.absolute.inset-0');
-        if (loading) {
-            loading.remove();
-        }
-    });
-}
-
-// ========================================
-// FUNCIONES DE DETECCIÓN DE MÓDULO
-// ========================================
-
-function verificarCambioModulo() {
-    const nuevoModulo = obtenerModuloActual();
-
-    if (nuevoModulo !== moduloActual) {
-        moduloActual = nuevoModulo;
-        actualizarIndicadorModuloInfo(nuevoModulo);
-    }
-}
-
-function actualizarIndicadorModuloInfo(modulo) {
-    const textoModulo = document.getElementById('modulo-actual-text');
-    if (!textoModulo) return;
-
-    const diaActual = obtenerDiaActual();
-    const horarios = window.horariosModulos && window.horariosModulos[diaActual];
-
-    if (modulo && horarios && horarios[modulo]) {
-        const inicio = horarios[modulo].inicio;
-        const fin = horarios[modulo].fin;
-        textoModulo.textContent = `Módulo ${modulo} (${inicio} - ${fin})`;
-    } else {
-        textoModulo.textContent = 'Sin módulo activo';
     }
 }
 
@@ -383,6 +156,9 @@ function obtenerDiaActual() {
 
 function obtenerModuloActual(hora = null) {
     const diaActual = obtenerDiaActual();
+    if (diaActual === 'domingo') {
+        return null;
+    }
     const horaAhora = hora || new Date().toTimeString().slice(0, 8);
 
     if (!window.horariosModulos || !window.horariosModulos[diaActual]) {
@@ -397,245 +173,542 @@ function obtenerModuloActual(hora = null) {
     return null;
 }
 
-function iniciarVerificacionModulo() {
-    // Verificar inmediatamente
-    verificarCambioModulo();
+function toggleModalReloj(minimizar) {
+    const expandido = document.getElementById('reloj-expandido');
+    const minimizado = document.getElementById('reloj-minimizado');
+    if (!expandido || !minimizado) return;
 
-    // Verificar cada 30 segundos
-    moduloCheckInterval = setInterval(verificarCambioModulo, 30000);
-}
-
-function detenerVerificacionModulo() {
-    if (moduloCheckInterval) {
-        clearInterval(moduloCheckInterval);
-        moduloCheckInterval = null;
+    if (minimizar) {
+        expandido.classList.add('hidden');
+        minimizado.classList.remove('hidden');
+        localStorage.setItem('dashboard_reloj_minimizado', '1');
+    } else {
+        expandido.classList.remove('hidden');
+        minimizado.classList.add('hidden');
+        localStorage.setItem('dashboard_reloj_minimizado', '0');
     }
 }
 
-// Modal fijo de reloj digital y módulo actual
 function actualizarModalReloj() {
     const ahora = new Date();
-    // Hora en formato 24h
     const hora = ahora.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-    const elementoHora = document.getElementById('modal-hora-actual');
-    if (elementoHora) {
-        elementoHora.textContent = hora;
+
+    const clockEl = document.getElementById('modal-hora-actual');
+    if (clockEl) {
+        clockEl.textContent = hora;
     }
 
-    // Módulo actual
+    const clockMinEl = document.getElementById('modal-hora-minimizada');
+    if (clockMinEl) {
+        clockMinEl.textContent = hora;
+    }
+
     let modulo = '-';
-    if (typeof obtenerModuloActual === 'function') {
-        const moduloActual = obtenerModuloActual();
-        if (moduloActual) {
-            modulo = moduloActual;
-        }
+    const moduloNum = obtenerModuloActual();
+    if (moduloNum) {
+        modulo = moduloNum;
     }
-    const elementoModulo = document.getElementById('modal-modulo-actual');
-    if (elementoModulo) {
-        elementoModulo.textContent = 'Módulo actual: ' + modulo;
+
+    const moduloEl = document.getElementById('modal-modulo-actual');
+    if (moduloEl) {
+        moduloEl.textContent = 'Módulo actual: ' + modulo;
     }
 }
 
-// Función para actualizar día actual
-function actualizarDiaActual() {
-    const ahora = new Date();
-    const diasSemana = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
-    const diaActual = diasSemana[ahora.getDay()];
+function cargarHorarioActual() {
+    const container = document.getElementById('horarios-actual-container');
+    const syncIcon = document.getElementById('btn-sync-icon');
 
-    // Actualizar elementos que muestren el día actual si existen
-    const elementos = document.querySelectorAll('[data-dia-actual]');
-    elementos.forEach(elemento => {
-        elemento.textContent = diaActual;
+    if (syncIcon) {
+        syncIcon.classList.add('animate-spin');
+    }
+
+    const route = window.DashboardConfig ? window.DashboardConfig.horariosActualRoute : '/dashboard/horarios-actual';
+
+    fetch(route)
+        .then(response => {
+            if (!response.ok) {
+                throw new Error('Error al cargar la información');
+            }
+            return response.text();
+        })
+        .then(html => {
+            const existingContainer = document.getElementById('carousel-container');
+            const currentSlide = existingContainer ? parseInt(existingContainer.getAttribute('data-current-slide') || '0') : 0;
+
+            container.innerHTML = html;
+
+            const newContainer = document.getElementById('carousel-container');
+            if (newContainer) {
+                const total = parseInt(newContainer.getAttribute('data-total-slides') || '1');
+                const targetSlide = currentSlide < total ? currentSlide : 0;
+                newContainer.setAttribute('data-current-slide', targetSlide);
+                updateCarouselState(newContainer, targetSlide, total);
+            }
+            startCarouselAutoplay();
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            container.innerHTML = `
+                <div class="text-center py-8 text-red-500">
+                    <i class="fas fa-exclamation-triangle text-2xl mb-2"></i>
+                    <p class="font-medium">No se pudieron cargar los horarios del módulo actual.</p>
+                    <p class="text-xs text-gray-400 mt-1">${error.message}</p>
+                </div>
+            `;
+        })
+        .finally(() => {
+            if (syncIcon) {
+                setTimeout(() => {
+                    syncIcon.classList.remove('animate-spin');
+                }, 500);
+            }
+        });
+}
+
+function cambiarTabOcupacion(tipo) {
+    if (activeTabOcupacion === tipo) return;
+
+    // Resetear todos los botones al estado inactivo
+    document.querySelectorAll('.tab-ocupacion-btn').forEach(btn => {
+        btn.classList.remove('bg-[#D12420]', 'bg-[#D2091E]', 'text-white', 'shadow-sm');
+        btn.classList.add('text-gray-600', 'hover:bg-white', 'hover:text-[#D12420]', 'hover:shadow-sm');
     });
+
+    // Activar el botón seleccionado
+    const selectedBtn = document.getElementById(`tab-ocupacion-${tipo}`);
+    if (selectedBtn) {
+        selectedBtn.classList.remove('text-gray-600', 'hover:bg-white', 'hover:text-[#D12420]', 'hover:text-[#D2091E]', 'hover:shadow-sm');
+        selectedBtn.classList.add('bg-[#D12420]', 'text-white', 'shadow-sm');
+    }
+
+    // Actualizar parámetros de tipo en los botones de exportación
+    const excelBtn = document.getElementById('btn-export-ocupacion-excel');
+    if (excelBtn) {
+        try {
+            const url = new URL(excelBtn.href, window.location.origin);
+            url.searchParams.set('tipo', tipo);
+            excelBtn.href = url.toString();
+        } catch (e) {}
+    }
+    const pdfBtn = document.getElementById('btn-export-ocupacion-pdf');
+    if (pdfBtn) {
+        try {
+            const url = new URL(pdfBtn.href, window.location.origin);
+            url.searchParams.set('tipo', tipo);
+            pdfBtn.href = url.toString();
+        } catch (e) {}
+    }
+
+    activeTabOcupacion = tipo;
+    cargarOcupacionGrid(tipo, false);
 }
 
-// ========================================
-// INICIALIZACIÓN DE GRÁFICOS
-// ========================================
+function cargarOcupacionGrid(tipo, silencioso = false) {
+    const container = document.getElementById('ocupacion-grid-container');
+    if (!container) return;
 
-// Función para inicializar gráficos con datos desde PHP
-function inicializarGraficos(data) {
-    // Gráfico de barras: Uso por Día
-    if (document.getElementById('grafico-barras')) {
-        window.graficoBarras = new Chart(document.getElementById('grafico-barras'), {
-            type: 'bar',
-            data: {
-                labels: ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'],
-                datasets: [{
-                    label: 'Reservas',
-                    data: data.usoPorDia || [],
-                    backgroundColor: 'rgba(59,130,246,0.8)',
-                    borderColor: 'rgba(59,130,246,1)',
-                    borderWidth: 1
-                }]
-            },
-            options: {
-                responsive: true,
-                plugins: {
-                    legend: {
-                        display: false
-                    }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        title: {
-                            display: true,
-                            text: 'Cantidad de reservas'
-                        }
-                    }
-                }
-            }
-        });
+    if (!silencioso) {
+        container.innerHTML = `
+            <div class="flex flex-col items-center justify-center py-20 text-gray-400">
+                <div class="inline-block w-8 h-8 border-4 border-[#D12420] border-t-transparent rounded-full animate-spin mb-4"></div>
+                <p class="text-sm">Cargando datos...</p>
+            </div>
+        `;
     }
 
-    // Gráfico de línea: Evolución mensual
-    if (document.getElementById('grafico-mensual')) {
-        window.graficoMensual = new Chart(document.getElementById('grafico-mensual'), {
-            type: 'line',
-            data: {
-                labels: data.evolucionMensual?.dias || [],
-                datasets: [{
-                    label: 'Ocupación %',
-                    data: data.evolucionMensual?.ocupacion || [],
-                    borderColor: 'rgba(59,130,246,1)',
-                    backgroundColor: 'rgba(59,130,246,0.2)',
-                    fill: true,
-                    tension: 0.4
-                }]
-            },
-            options: {
-                responsive: true,
-                plugins: {
-                    legend: {
-                        display: false
+    const baseRoute = window.DashboardConfig ? window.DashboardConfig.ocupacionDatosRoute : '/dashboard/ocupacion-datos';
+    const url = `${baseRoute}?tipo=${tipo}`;
+
+    fetch(url)
+        .then(response => {
+            return response.text().then(text => {
+                if (!response.ok) {
+                    if (text && text.includes('Error al calcular')) {
+                        container.innerHTML = text;
+                        return;
                     }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        max: 100,
-                        title: {
-                            display: true,
-                            text: 'Porcentaje de ocupación'
-                        }
-                    }
+                    throw new Error(text || 'Error al cargar ocupación');
                 }
+                container.innerHTML = text;
+            });
+        })
+        .catch(error => {
+            console.error('Error:', error);
+            if (!silencioso) {
+                container.innerHTML = `
+                    <div class="text-center py-12 text-red-500">
+                        <i class="fas fa-exclamation-triangle text-2xl mb-2"></i>
+                        <p class="font-medium">No se pudieron cargar los datos de ocupación.</p>
+                        <p class="text-xs text-gray-400 mt-1">${error.message}</p>
+                    </div>
+                `;
             }
         });
+}
+
+let statusClasesAbortController = null;
+
+function cargarStatusClases(rango = 'semana', fechaInicio = '', fechaFin = '') {
+    const container = document.getElementById('status-clases-container');
+    if (!container) return;
+
+    if (statusClasesAbortController) {
+        statusClasesAbortController.abort();
+    }
+    statusClasesAbortController = new AbortController();
+
+    // Actualización visual inmediata de los botones para respuesta instantánea (0ms)
+    const btnHoy = document.getElementById('btn-status-hoy');
+    const btnSemana = document.getElementById('btn-status-semana');
+    const btnMes = document.getElementById('btn-status-mes');
+    const activeClasses = 'shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-extrabold transition sm:text-xs bg-[#D12420] text-white shadow-xs border-[#D12420]';
+    const inactiveClasses = 'shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-extrabold transition sm:text-xs border-[#C0C0C0] bg-white text-slate-700 hover:bg-slate-100';
+
+    if (btnHoy) btnHoy.className = (rango === 'hoy') ? activeClasses : inactiveClasses;
+    if (btnSemana) btnSemana.className = (rango === 'semana') ? activeClasses : inactiveClasses;
+    if (btnMes) btnMes.className = (rango === 'mes') ? activeClasses : inactiveClasses;
+
+    container.style.opacity = '0.6';
+    container.style.pointerEvents = 'none';
+
+    let route = window.DashboardConfig ? window.DashboardConfig.statusClasesRoute : '/dashboard/status-clases';
+    let url = `${route}?rango=${rango}`;
+    if (fechaInicio && fechaFin) {
+        url += `&fecha_inicio=${fechaInicio}&fecha_fin=${fechaFin}`;
     }
 
-    // Gráfico circular: Salas ocupadas/libres
-    if (document.getElementById('grafico-circular-salas')) {
-        const ocupadas = data.salasOcupadas?.ocupadas || 0;
-        const libres = data.salasOcupadas?.libres || 0;
+    fetch(url, { signal: statusClasesAbortController.signal })
+        .then(response => response.text())
+        .then(html => {
+            container.innerHTML = html;
+            setTimeout(initStatusClasesChart, 50);
+            setTimeout(initEscuelasChart, 60);
+        })
+        .catch(err => {
+            if (err.name === 'AbortError') return;
+            console.error('Error cargando status clases:', err);
+            container.innerHTML = `<div class="text-center py-8 text-rose-500">Error al cargar el status de clases.</div>`;
+        })
+        .finally(() => {
+            container.style.opacity = '1';
+            container.style.pointerEvents = 'auto';
+        });
+}
 
-        window.graficoCircularSalas = new Chart(document.getElementById('grafico-circular-salas'), {
-            type: 'doughnut',
-            data: {
-                labels: ['Ocupadas', 'Libres'],
-                datasets: [{
-                    data: [ocupadas, libres],
-                    backgroundColor: [
-                        '#a21caf',
-                        '#f3f4f6'
-                    ],
-                    borderWidth: 0
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: true,
-                plugins: {
-                    legend: {
-                        display: false
-                    }
-                }
-            },
-            plugins: [{
-                beforeDraw: function(chart) {
-                    const width = chart.width;
-                    const height = chart.height;
-                    const ctx = chart.ctx;
-                    ctx.restore();
-                    const fontSize = (height / 114).toFixed(2);
-                    ctx.font = fontSize + "em Arial";
-                    ctx.textBaseline = "middle";
-                    const text = ocupadas.toString();
-                    const textX = Math.round((width - ctx.measureText(text).width) / 2);
-                    const textY = height / 2;
-                    ctx.fillText(text, textX, textY);
-                    ctx.save();
-                }
+function irAControlDocente(estado) {
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const baseUrl = window.DashboardConfig?.controlDocenteRoute || '/clases-no-realizadas';
+    const params = new URLSearchParams();
+    if (estado) params.set('estado', estado);
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
+}
+
+function filtrarStatusClases(rango) {
+    cargarStatusClases(rango);
+}
+
+function filtrarStatusClasesPersonalizado() {
+    const inicio = document.getElementById('status-fecha-inicio')?.value;
+    const fin = document.getElementById('status-fecha-fin')?.value;
+    if (inicio && fin) {
+        cargarStatusClases('personalizado', inicio, fin);
+    }
+}
+
+function initStatusClasesChart() {
+    const canvas = document.getElementById('chart-status-clases-canvas');
+    if (!canvas || !window.Chart) return;
+
+    const realizadas = parseInt(canvas.dataset.realizadas || '0');
+    const recuperadas = parseInt(canvas.dataset.recuperadas || '0');
+    const justificadas = parseInt(canvas.dataset.justificadas || '0');
+    const totalImpartidasDataset = parseInt(canvas.dataset.totalImpartidas || '0');
+    const noRegistradas = parseInt(canvas.dataset.noRegistradas || '0');
+    const pctImpartidas = parseFloat(canvas.dataset.pctImpartidas || '0');
+    const pctNoRegistradas = parseFloat(canvas.dataset.pctNoRegistradas || '0');
+    const totalClases = parseInt(canvas.dataset.totalClases || '0');
+
+    const impartidasTotal = totalImpartidasDataset > 0 ? totalImpartidasDataset : (realizadas + recuperadas + justificadas);
+
+    const centerValor = document.getElementById('center-label-valor');
+    const centerSub = document.getElementById('center-label-sub');
+
+    if (statusClasesChartInstance) {
+        statusClasesChartInstance.destroy();
+    }
+
+    const ctx = canvas.getContext('2d');
+
+    const chartData = totalClases === 0 ? [1] : [impartidasTotal, noRegistradas];
+    const chartColors = totalClases === 0 ? ['#e2e8f0'] : ['#10B981', '#D12420'];
+    const chartHoverColors = totalClases === 0 ? ['#cbd5e1'] : ['#059669', '#950101'];
+
+    statusClasesChartInstance = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+            labels: totalClases === 0 ? ['Sin Clases en Período'] : ['Clases Impartidas / Efectivas', 'No Registradas / No Realizadas'],
+            datasets: [{
+                data: chartData,
+                backgroundColor: chartColors,
+                hoverBackgroundColor: chartHoverColors,
+                borderWidth: 2,
+                borderColor: '#ffffff',
             }]
-        });
-    }
-}
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '74%',
+            onClick: (event, activeElements) => {
+                if (activeElements && activeElements.length > 0 && totalClases > 0) {
+                    const idx = activeElements[0].index;
+                    if (idx === 0) {
+                        irAControlDocente('impartidas');
+                    } else if (idx === 1) {
+                        irAControlDocente('no_realizada');
+                    }
+                }
+            },
+            onHover: (event, activeElements) => {
+                if (canvas) {
+                    canvas.style.cursor = (activeElements && activeElements.length > 0 && totalClases > 0) ? 'pointer' : 'default';
+                }
+                if (!centerValor || !centerSub) return;
+                const centerDetail = document.getElementById('center-label-detail');
 
-// ========================================
-// INICIALIZACIÓN
-// ========================================
-
-document.addEventListener('DOMContentLoaded', function () {
-
-    // Inicializar gráficos con datos desde el servidor
-    if (window.dashboardData) {
-        inicializarGraficos(window.dashboardData);
-    }
-
-    // Iniciar auto-refresh
-    iniciarAutoRefresh();
-
-    // Iniciar verificación de módulos
-    iniciarVerificacionModulo();
-
-    // Inicializar indicador del módulo actual
-    const moduloInicial = obtenerModuloActual();
-    actualizarIndicadorModuloInfo(moduloInicial);
-    moduloActual = moduloInicial;
-
-    // Inicializar día actual
-    actualizarDiaActual();
-
-    // Inicializar reloj
-    actualizarModalReloj();
-    setInterval(actualizarModalReloj, 1000);
-
-    // Event listener para filtro de fecha
-    const input = document.getElementById('filtro_fecha_no_utilizadas');
-    if (input) {
-        input.addEventListener('change', function () {
-            const fecha = input.value;
-            fetch(`/dashboard/no-utilizadas-dia?fecha=${fecha}`)
-                .then(response => response.text())
-                .then(html => {
-                    document.getElementById('tabla-no-utilizadas-dia').innerHTML = html;
-                })
-                .catch(error => {
-                    mostrarNotificacion('Error al cargar los datos de la tabla', 'error');
-                });
-        });
-    }
-
-    // Detener auto-refresh cuando la página no esté visible
-    document.addEventListener('visibilitychange', function () {
-        if (document.hidden) {
-            detenerAutoRefresh();
-            detenerVerificacionModulo();
-        } else if (autoRefreshEnabled) {
-            iniciarAutoRefresh();
-            iniciarVerificacionModulo();
+                if (activeElements && activeElements.length > 0 && totalClases > 0) {
+                    const idx = activeElements[0].index;
+                    if (idx === 0) {
+                        centerValor.textContent = `${impartidasTotal}`;
+                        centerValor.className = 'text-3xl font-black text-[#10B981] tracking-tight leading-none';
+                        centerSub.textContent = `Impartidas (${pctImpartidas}%)`;
+                        centerSub.className = 'text-[11px] font-extrabold text-emerald-700 uppercase tracking-wide mt-1';
+                        if (centerDetail) {
+                            centerDetail.textContent = `Norm. ${realizadas} + Recup. ${recuperadas}`;
+                            centerDetail.classList.remove('hidden');
+                        }
+                    } else {
+                        centerValor.textContent = `${noRegistradas}`;
+                        centerValor.className = 'text-3xl font-black text-[#D12420] tracking-tight leading-none';
+                        centerSub.textContent = `Sin Registro (${pctNoRegistradas}%)`;
+                        centerSub.className = 'text-[11px] font-extrabold text-[#950101] uppercase tracking-wide mt-1';
+                        if (centerDetail) {
+                            centerDetail.textContent = `de ${totalClases} clases totales`;
+                            centerDetail.classList.remove('hidden');
+                        }
+                    }
+                } else {
+                    centerValor.textContent = `${pctImpartidas}%`;
+                    centerValor.className = 'text-3xl font-black text-slate-800 tracking-tight leading-none';
+                    centerSub.textContent = 'Cumplimiento';
+                    centerSub.className = 'text-[11px] font-extrabold text-[#10B981] uppercase tracking-wide mt-1';
+                    if (centerDetail) {
+                        centerDetail.classList.add('hidden');
+                        centerDetail.textContent = '';
+                    }
+                }
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    enabled: false,
+                },
+            }
         }
     });
-});
+}
 
-// Exponer funciones globalmente si es necesario
-window.dashboardUtils = {
-    actualizarDashboard,
-    mostrarNotificacion,
-    iniciarAutoRefresh,
-    detenerAutoRefresh,
-    inicializarGraficos,
-    obtenerModuloActual,
-    actualizarModalReloj
-};
+window.prevSlide = prevSlide;
+window.nextSlide = nextSlide;
+window.goToSlide = goToSlide;
+window.cambiarTabOcupacion = cambiarTabOcupacion;
+window.switchMainDashboardTab = switchMainDashboardTab;
+window.filtrarStatusClases = filtrarStatusClases;
+window.filtrarStatusClasesPersonalizado = filtrarStatusClasesPersonalizado;
+window.cargarHorarioActual = cargarHorarioActual;
+window.cargarOcupacionGrid = cargarOcupacionGrid;
+window.cargarStatusClases = cargarStatusClases;
+
+function irAControlDocentePorEscuela(escuela, estado = '') {
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const baseUrl = window.DashboardConfig?.controlDocenteRoute || '/clases-no-realizadas';
+    const params = new URLSearchParams();
+    if (escuela) params.set('escuela', escuela);
+    if (estado) params.set('estado', estado);
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
+}
+window.irAControlDocentePorEscuela = irAControlDocentePorEscuela;
+
+function irAControlDocenteConBusqueda(search, estado = '') {
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const baseUrl = window.DashboardConfig?.controlDocenteRoute || '/clases-no-realizadas';
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (estado) params.set('estado', estado);
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
+}
+window.irAControlDocenteConBusqueda = irAControlDocenteConBusqueda;
+
+function initEscuelasChart() {
+    const canvas = document.getElementById('chart-escuelas-canvas');
+    if (!canvas || !window.Chart) return;
+
+    let escuelas = [];
+    try {
+        escuelas = JSON.parse(canvas.dataset.escuelas || '[]');
+    } catch (e) {
+        escuelas = [];
+    }
+
+    if (!Array.isArray(escuelas) || escuelas.length === 0) {
+        if (escuelasChartInstance) {
+            escuelasChartInstance.destroy();
+            escuelasChartInstance = null;
+        }
+        return;
+    }
+
+    if (escuelasChartInstance) {
+        escuelasChartInstance.destroy();
+    }
+
+    const fullNames = escuelas.map(e => e.nombre || 'Sin Escuela');
+    const labels = escuelas.map(e => {
+        let n = e.nombre || 'Sin Escuela';
+        const nombreCorto = n.replace(/^Escuela de\s+/i, '');
+        if (nombreCorto.length > 18) {
+            const words = nombreCorto.split(' ');
+            const mid = Math.ceil(words.length / 2);
+            return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+        }
+        return nombreCorto;
+    });
+    const dataImpartidas = escuelas.map(e => e.impartidas || 0);
+    const dataNoRegistradas = escuelas.map(e => e.no_registradas || 0);
+    const dataPcts = escuelas.map(e => e.pct || 0);
+
+    const ctx = canvas.getContext('2d');
+
+    escuelasChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                {
+                    label: 'Impartidas / Efectivas',
+                    data: dataImpartidas,
+                    backgroundColor: '#10B981',
+                    hoverBackgroundColor: '#059669',
+                    borderRadius: 5,
+                    maxBarThickness: 24,
+                    categoryPercentage: 0.65,
+                    barPercentage: 0.85,
+                    borderSkipped: false,
+                },
+                {
+                    label: 'No Registradas',
+                    data: dataNoRegistradas,
+                    backgroundColor: '#D12420',
+                    hoverBackgroundColor: '#950101',
+                    borderRadius: 5,
+                    maxBarThickness: 24,
+                    categoryPercentage: 0.65,
+                    barPercentage: 0.85,
+                    borderSkipped: false,
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
+            onClick: (event, activeElements) => {
+                if (activeElements && activeElements.length > 0) {
+                    const idx = activeElements[0].index;
+                    const escName = fullNames[idx];
+                    const datasetIdx = activeElements[0].datasetIndex;
+                    const estado = datasetIdx === 1 ? 'no_realizada' : 'impartidas';
+                    irAControlDocentePorEscuela(escName, estado);
+                }
+            },
+            onHover: (event, activeElements) => {
+                if (canvas) {
+                    canvas.style.cursor = (activeElements && activeElements.length > 0) ? 'pointer' : 'default';
+                }
+            },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        boxWidth: 12,
+                        boxHeight: 12,
+                        useBorderRadius: true,
+                        borderRadius: 3,
+                        font: {
+                            weight: 'bold',
+                            size: 11
+                        }
+                    }
+                },
+                tooltip: {
+                    backgroundColor: '#1e293b',
+                    titleFont: { weight: 'bold', size: 12 },
+                    bodyFont: { size: 11 },
+                    padding: 10,
+                    cornerRadius: 8,
+                    callbacks: {
+                        title: function(context) {
+                            const idx = context[0].dataIndex;
+                            return fullNames[idx];
+                        },
+                        afterBody: function(context) {
+                            const idx = context[0].dataIndex;
+                            return `Cumplimiento: ${dataPcts[idx]}%`;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: {
+                        font: { size: 10, weight: '600' },
+                        color: '#475569',
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    suggestedMax: 10,
+                    grid: { color: '#f1f5f9' },
+                    ticks: {
+                        precision: 0,
+                        font: { size: 10 },
+                        color: '#64748b',
+                    }
+                }
+            }
+        }
+    });
+}
+
+window.toggleModalReloj = toggleModalReloj;
+window.irAControlDocente = irAControlDocente;
+window.irAControlDocentePorEscuela = irAControlDocentePorEscuela;
+window.irAControlDocenteConBusqueda = irAControlDocenteConBusqueda;
+window.initEscuelasChart = initEscuelasChart;

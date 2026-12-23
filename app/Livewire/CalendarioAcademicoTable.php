@@ -213,6 +213,57 @@ class CalendarioAcademicoTable extends Component
         $this->closeModal();
     }
 
+    public function importarFeriadosAPI()
+    {
+        try {
+            $year = $this->anioCalendario ?? Carbon::now()->year;
+            $url = "https://api.boostr.cl/holidays/{$year}.json";
+            
+            $response = \Illuminate\Support\Facades\Http::get($url);
+            
+            if (!$response->successful()) {
+                session()->flash('error', "No se pudo conectar a la API de feriados para el año {$year}.");
+                return;
+            }
+            
+            $data = $response->json();
+            
+            if (!isset($data['status']) || $data['status'] !== 'success' || !isset($data['data'])) {
+                session()->flash('error', 'La API de feriados retornó una respuesta con formato inválido.');
+                return;
+            }
+            
+            $importados = 0;
+            foreach ($data['data'] as $feriadoAPI) {
+                $fecha = $feriadoAPI['date'];
+                $nombre = $feriadoAPI['title'];
+                
+                DiaFeriado::withoutGlobalScopes()->updateOrCreate(
+                    [
+                        'fecha_inicio' => $fecha,
+                        'fecha_fin' => $fecha,
+                        'nombre' => $nombre,
+                    ],
+                    [
+                        'descripcion' => $feriadoAPI['extra'] ?? ($feriadoAPI['inalienable'] ? 'Feriado irrenunciable' : 'Feriado civil/religioso'),
+                        'tipo' => 'feriado',
+                        'activo' => true,
+                        'created_by' => Auth::user()->run ?? null,
+                    ]
+                );
+                $importados++;
+            }
+            
+            session()->flash('message', "Se importaron exitosamente {$importados} feriados de Chile para el año {$year}.");
+            $this->resetPage();
+        } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('Error al importar feriados desde API:', [
+                'error' => $e->getMessage()
+            ]);
+            session()->flash('error', 'Error al importar feriados: ' . $e->getMessage());
+        }
+    }
+
     public function delete($id)
     {
         $feriado = DiaFeriado::findOrFail($id);
@@ -370,6 +421,9 @@ class CalendarioAcademicoTable extends Component
             session()->flash('message', 'Períodos académicos creados exitosamente (1° y 2° semestre).');
         }
 
+        // Auto-sincronizar estados: solo el semestre que coincide con la fecha de hoy queda activo
+        PeriodoAcademico::sincronizarEstadosSegunFechas();
+
         $this->closeModalPeriodo();
     }
 
@@ -383,7 +437,16 @@ class CalendarioAcademicoTable extends Component
     public function toggleActivoPeriodo($id)
     {
         $periodo = PeriodoAcademico::findOrFail($id);
-        $periodo->update(['activo' => !$periodo->activo]);
+        $nuevoEstado = !$periodo->activo;
+
+        if ($nuevoEstado) {
+            // Garantizar que solo un semestre esté activo a la vez
+            PeriodoAcademico::where('id_periodo', '!=', $id)
+                ->where('activo', true)
+                ->update(['activo' => false]);
+        }
+
+        $periodo->update(['activo' => $nuevoEstado]);
         session()->flash('message', 'Estado del período actualizado exitosamente.');
     }
 
@@ -577,6 +640,25 @@ class CalendarioAcademicoTable extends Component
                 $eventos[] = [
                     'tipo' => 'fin_verano',
                     'nombre' => 'Fin Cursos Verano',
+                    'color' => 'bg-orange-500',
+                ];
+            }
+        }
+
+        // Cursos de verano independientes (diciembre - enero)
+        $cursosVerano = CursoVerano::where('activo', true)->get();
+        foreach ($cursosVerano as $cv) {
+            if ($cv->fecha_inicio && $cv->fecha_inicio->isSameDay($fecha)) {
+                $eventos[] = [
+                    'tipo' => 'inicio_verano',
+                    'nombre' => "Inicio Verano {$cv->anio}",
+                    'color' => 'bg-orange-500',
+                ];
+            }
+            if ($cv->fecha_fin && $cv->fecha_fin->isSameDay($fecha)) {
+                $eventos[] = [
+                    'tipo' => 'fin_verano',
+                    'nombre' => "Fin Verano {$cv->anio}",
                     'color' => 'bg-orange-500',
                 ];
             }

@@ -1,4 +1,6 @@
 /.phpunit.cache
+/bootstrap/cache/*
+!/bootstrap/cache/.gitignore
 /node_modules
 /public/build
 /public/hot
@@ -46,3 +48,4 @@ Thumbs.db
 
 # Metadata files (generated locally, should not be tracked)
 manual-meta.json
+/public/manual-meta.json

@@ -2,28 +2,37 @@
 
 namespace App\Http\Controllers;
 
-use App\Helpers\SemesterHelper;
-use App\Models\Asignatura;
+use App\Http\Requests\CambiarEstadoEspacioRequest;
+use App\Http\Requests\CrearReservaRapidaRequest;
+use App\Http\Requests\ProcesarEscaneoSalaRequest;
 use App\Models\Espacio;
-use App\Models\Planificacion_Asignatura;
-use App\Models\Profesor;
 use App\Models\Reserva;
-use App\Models\Solicitante;
-use App\Models\Tenant;
-use App\Traits\RunNormalizer;
-use Carbon\Carbon;
+use App\Services\EspacioService;
+use App\Services\IncidenciaEspacioService;
+use App\Services\ReservaService;
+use App\Services\SalaEstudioService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Schema;
 
 class QuickActionsController extends Controller
 {
-    use RunNormalizer;
+    protected ReservaService $reservaService;
+    protected EspacioService $espacioService;
+    protected SalaEstudioService $salaEstudioService;
+    protected IncidenciaEspacioService $incidenciaService;
 
-    public function __construct()
-    {
+    public function __construct(
+        ReservaService $reservaService,
+        EspacioService $espacioService,
+        SalaEstudioService $salaEstudioService,
+        IncidenciaEspacioService $incidenciaService
+    ) {
         $this->middleware('can:acciones rapidas');
+        $this->reservaService = $reservaService;
+        $this->espacioService = $espacioService;
+        $this->salaEstudioService = $salaEstudioService;
+        $this->incidenciaService = $incidenciaService;
     }
 
     /**
@@ -31,7 +40,7 @@ class QuickActionsController extends Controller
      */
     public function index()
     {
-        return view('quick_actions.index');
+        return view('acciones-rapidas.index');
     }
 
     /**
@@ -39,7 +48,7 @@ class QuickActionsController extends Controller
      */
     public function crearReserva()
     {
-        return view('quick_actions.crear-reserva');
+        return view('acciones-rapidas.crear-reserva');
     }
 
     /**
@@ -47,7 +56,7 @@ class QuickActionsController extends Controller
      */
     public function gestionarReservas()
     {
-        return view('quick_actions.gestionar-reservas');
+        return view('acciones-rapidas.gestionar-reservas');
     }
 
     /**
@@ -55,35 +64,73 @@ class QuickActionsController extends Controller
      */
     public function gestionarEspacios()
     {
-        return view('quick_actions.gestionar-espacios');
+        return view('acciones-rapidas.gestionar-espacios');
     }
 
     /**
-     * Obtener datos para el dashboard.
+     * Mostrar gestor de salas de estudio.
      */
-    public function getDashboardData()
+    public function gestionarSalasEstudio()
+    {
+        return view('acciones-rapidas.gestionar-salas-estudio');
+    }
+
+    /**
+     * Mostrar formulario de edición de reserva.
+     */
+    public function editarReserva($id)
+    {
+        try {
+            $reserva = Reserva::where('id_reserva', $id)
+                ->with(['espacio', 'profesor', 'solicitante'])
+                ->first();
+
+            if (!$reserva) {
+                return redirect()
+                    ->route('quick-actions.gestionar-reservas')
+                    ->with('error', 'Reserva no encontrada');
+            }
+
+            if ($reserva->estado !== 'activa' && $reserva->estado !== 'programada') {
+                return redirect()
+                    ->route('quick-actions.gestionar-reservas')
+                    ->with('error', 'Solo se pueden editar reservas activas o programadas');
+            }
+
+            $espacios = Espacio::select('id_espacio', 'nombre_espacio')
+                ->orderBy('id_espacio')
+                ->get();
+
+            return view('acciones-rapidas.editar-reserva', compact('reserva', 'espacios'));
+        } catch (\Exception $e) {
+            Log::error('Error al cargar formulario de edición de reserva: ' . $e->getMessage());
+
+            return redirect()
+                ->route('quick-actions.gestionar-reservas')
+                ->with('error', 'Error al cargar la reserva: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Obtener datos resumidos para el dashboard.
+     */
+    public function getDashboardData(): JsonResponse
     {
         try {
             $fechaHoy = today()->format('Y-m-d');
-            $horaActual = now()->format('H:i:s');
 
-            // Total reservas del día (activas + programadas)
             $reservas_hoy = Reserva::whereDate('fecha_reserva', $fechaHoy)
                 ->whereIn('estado', ['activa', 'programada'])
                 ->count();
 
-            // Espacios en mantenimiento
             $espacios_mantencion = Espacio::whereIn('estado', ['Mantenimiento', 'Mantención'])->count();
 
-            // Espacios con reserva ACTIVA en este momento (más fiable que el campo estado)
             $espaciosConReservaActiva = Reserva::where('fecha_reserva', $fechaHoy)
                 ->where('estado', 'activa')
                 ->distinct('id_espacio')
                 ->pluck('id_espacio');
 
             $espacios_ocupados = $espaciosConReservaActiva->count();
-
-            // Espacios disponibles = Total - Ocupados - Mantenimiento
             $total_espacios = Espacio::count();
             $espacios_libres = max(0, $total_espacios - $espacios_ocupados - $espacios_mantencion);
 
@@ -98,7 +145,7 @@ class QuickActionsController extends Controller
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Error al obtener datos del dashboard: '.$e->getMessage(),
+                'message' => 'Error al obtener datos del dashboard: ' . $e->getMessage(),
                 'reservas_hoy' => 0,
                 'espacios_libres' => 0,
                 'espacios_ocupados' => 0,
@@ -108,56 +155,25 @@ class QuickActionsController extends Controller
     }
 
     /**
-     * Obtener espacios para gestión.
+     * Obtener espacios para gestión con filtros.
      */
-    public function getEspacios(Request $request)
+    public function getEspacios(Request $request): JsonResponse
     {
         try {
-            $query = Espacio::with('piso')
-                ->select('espacios.id_espacio', 'espacios.nombre_espacio', 'espacios.tipo_espacio', 'espacios.piso_id', 'espacios.puestos_disponibles', 'espacios.estado')
-                ->leftJoin('pisos', 'espacios.piso_id', '=', 'pisos.id')
-                ->orderBy('pisos.numero_piso', 'asc')
-                ->orderBy('espacios.id_espacio', 'asc');
-
-            // Aplicar filtros si existen
-            if ($request->has('estado') && $request->estado) {
-                $query->where('espacios.estado', $request->estado);
-            }
-
-            if ($request->has('piso') && $request->piso) {
-                $query->where('espacios.piso_id', $request->piso);
-            }
-
-            $espaciosRaw = $query->get();
-
-            // Transformar los datos para mantener compatibilidad con el frontend
-            $espacios = $espaciosRaw->map(function ($espacio) {
-                return [
-                    'codigo' => $espacio->id_espacio,
-                    'nombre' => $espacio->nombre_espacio,
-                    'tipo' => $espacio->tipo_espacio,
-                    'piso' => $espacio->piso ? $espacio->piso->numero_piso : $espacio->piso_id,
-                    'capacidad' => $espacio->puestos_disponibles,
-                    'estado' => $espacio->estado,
-                    // Campos originales por si se necesitan
-                    'id_espacio' => $espacio->id_espacio,
-                    'nombre_espacio' => $espacio->nombre_espacio,
-                    'piso_id' => $espacio->piso_id,
-                ];
-            });
+            $espacios = $this->espacioService->getEspacios($request->all());
 
             return response()->json([
                 'success' => true,
                 'espacios' => $espacios,
                 'data' => $espacios,
-                'count' => $espacios->count(),
+                'count' => count($espacios),
             ]);
         } catch (\Exception $e) {
-            Log::error('Error al obtener espacios en QuickActions: '.$e->getMessage());
+            Log::error('Error al obtener espacios en QuickActions: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al cargar espacios: '.$e->getMessage(),
+                'message' => 'Error al cargar espacios: ' . $e->getMessage(),
                 'espacios' => [],
                 'error_details' => $e->getMessage(),
             ], 500);
@@ -165,182 +181,84 @@ class QuickActionsController extends Controller
     }
 
     /**
-     * Obtener reservas para gestión.
+     * Cambiar el estado operativo de un espacio.
      */
-    public function getReservas(Request $request)
+    public function cambiarEstadoEspacio(CambiarEstadoEspacioRequest $request, $codigo): JsonResponse
     {
         try {
-            // Obtener el tenant de la sesión
-            $tenant = null;
-            if (session()->has('tenant_id')) {
-                $tenant = Tenant::find(session('tenant_id'));
-            }
+            // Mantenimiento solo se alcanza reportando el motivo (queda registrada una incidencia).
+            $resultado = $request->estado === 'Mantenimiento'
+                ? $this->incidenciaService->reportar($codigo, [
+                    'categoria' => $request->categoria,
+                    'severidad' => $request->severidad ?? 'media',
+                    'descripcion' => $request->descripcion,
+                    'bloquea_uso' => true,
+                ])
+                : $this->espacioService->cambiarEstado($codigo, $request->estado, $request->nota);
 
-            // Fallback: obtener el primer tenant activo si no hay sesión
-            if (!$tenant) {
-                $tenant = Tenant::where('is_active', true)->first();
-                if ($tenant) {
-                    $tenant->makeCurrent();
-                }
-            }
-
-            if (!$tenant) {
-                Log::error('No se encontró tenant configurado para getReservas');
-
-                return response()->json([
-                    'success' => false,
-                    'message' => 'No se encontró tenant configurado',
-                    'reservas' => [],
-                    'data' => [],
-                    'total' => 0,
-                ]);
-            }
-
-            // 🔧 CRÍTICO: Configurar la conexión 'tenant' ANTES de hacer queries
-            if ($tenant->database) {
-                config([
-                    'database.connections.tenant.database' => $tenant->database,
-                ]);
-                app('db')->purge('tenant');
-                app('db')->disconnect('tenant');
-            }
-
-            // Construir la query DESPUÉS de configurar la conexión
-            $query = Reserva::on('tenant')
-                ->orderBy('fecha_reserva', 'desc')
-                ->orderBy('hora');
-            $reservasRaw = $query->get();
-
-            // Mejorado para incluir más información
-            $reservas = $reservasRaw->map(function ($reserva) {
-                // Obtener información del responsable
-                $nombreResponsable = 'Sin asignar';
-                $runResponsable = 'N/A';
-                $tipoResponsable = 'desconocido';
-
-                if ($reserva->run_profesor) {
-                    $profesor = Profesor::on('tenant')->where('run_profesor', $reserva->run_profesor)->first();
-                    $nombreResponsable = $profesor ? $profesor->name : $reserva->run_profesor;
-                    $runResponsable = $reserva->run_profesor;
-                    $tipoResponsable = 'profesor';
-                } elseif ($reserva->run_solicitante) {
-                    $solicitante = Solicitante::on('tenant')->where('run_solicitante', $reserva->run_solicitante)->first();
-                    $nombreResponsable = $solicitante ? $solicitante->nombre : $reserva->run_solicitante;
-                    $runResponsable = $reserva->run_solicitante;
-                    $tipoResponsable = 'solicitante';
-                }
-
-                // Obtener información del espacio
-                $espacio = Espacio::on('tenant')->where('id_espacio', $reserva->id_espacio)->first();
-                $nombreEspacio = $espacio ? $espacio->nombre_espacio : 'Espacio desconocido';
-
-                // Obtener información de la asignatura
-                $asignaturaInfo = 'Sin asignatura';
-                if ($reserva->id_asignatura) {
-                    $asignatura = Asignatura::on('tenant')->where('id_asignatura', $reserva->id_asignatura)->first();
-                    if ($asignatura) {
-                        $asignaturaInfo = $asignatura->codigo_asignatura.' - '.$asignatura->nombre_asignatura;
-                    }
-                }
-
-                // Procesar módulos y horarios
-                $modulosInfo = $this->procesarModulosYHorarios($reserva);
-
-                // Verificar si fue editada (comparando created_at con updated_at)
-                $fueEditada = $reserva->created_at
-                    && $reserva->updated_at
-                    && $reserva->updated_at->gt($reserva->created_at->addSeconds(5));
-
-                return [
-                    'id' => $reserva->id_reserva,
-                    'nombre_responsable' => $nombreResponsable,
-                    'run_responsable' => $runResponsable,
-                    'tipo_responsable' => $tipoResponsable,
-                    'id_espacio' => $reserva->id_espacio,
-                    'nombre_espacio' => $nombreEspacio,
-                    'asignatura' => $asignaturaInfo,
-                    'fecha' => $reserva->fecha_reserva instanceof Carbon
-                        ? $reserva->fecha_reserva->format('Y-m-d')
-                        : $reserva->fecha_reserva,
-                    'hora' => $reserva->hora,
-                    'modulos' => $reserva->modulos ?? 1,
-                    'modulos_info' => $modulosInfo,
-                    'tipo_reserva' => $reserva->tipo_reserva,
-                    'estado' => strtolower($reserva->estado ?? 'activa'),
-                    'observaciones' => $reserva->observaciones ?? '',
-                    'editada' => $fueEditada,
-                ];
-            });
-
-            return response()->json([
-                'success' => true,
-                'reservas' => $reservas,  // Añadido para consistencia con JavaScript
-                'data' => $reservas,  // Mantenemos 'data' por compatibilidad
-                'total' => $reservas->count(),
-            ]);
+            return response()->json($resultado, $resultado['status'] ?? 200);
         } catch (\Exception $e) {
-            Log::error('Error al obtener reservas en QuickActions: '.$e->getMessage());
+            Log::error('❌ Error al cambiar estado de espacio: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al cargar reservas: '.$e->getMessage(),
-                'reservas' => [],
+                'mensaje' => 'Error interno del servidor: ' . $e->getMessage(),
             ], 500);
         }
     }
 
     /**
-     * Buscar personas por RUN para autocompletado.
+     * Liberar todos los espacios ocupados (Acción Masiva).
      */
-    public function buscarPersonas(Request $request)
+    public function liberacionMasiva(Request $request): JsonResponse
+    {
+        try {
+            $resultado = $this->espacioService->liberacionMasiva();
+
+            return response()->json($resultado);
+        } catch (\Exception $e) {
+            Log::error('❌ Error en liberación masiva: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'mensaje' => 'Error al realizar la liberación masiva: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Obtener reservas con relaciones ansiosas.
+     */
+    public function getReservas(Request $request): JsonResponse
+    {
+        try {
+            $resultado = $this->reservaService->getReservas($request->all());
+            if (isset($resultado['reservas']) && !isset($resultado['data'])) {
+                $resultado['data'] = $resultado['reservas'];
+            }
+
+            return response()->json($resultado);
+        } catch (\Exception $e) {
+            Log::error('Error al obtener reservas: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al obtener reservas: ' . $e->getMessage(),
+                'reservas' => [],
+                'data' => [],
+                'total' => 0,
+            ], 500);
+        }
+    }
+
+    /**
+     * Autocompletado de personas (profesores y solicitantes).
+     */
+    public function buscarPersonas(Request $request): JsonResponse
     {
         try {
             $termino = $request->get('q', '');
-
-            if (strlen($termino) < 2) {
-                return response()->json([
-                    'success' => true,
-                    'personas' => [],
-                ]);
-            }
-
-            $personas = [];
-
-            // Buscar en profesores (tabla: profesors)
-            $profesores = Profesor::where('run_profesor', 'LIKE', '%'.$termino.'%')
-                ->orWhere('name', 'LIKE', '%'.$termino.'%')
-                ->limit(10)
-                ->get();
-
-            foreach ($profesores as $profesor) {
-                $personas[] = [
-                    'run' => $profesor->run_profesor,
-                    'nombre' => $profesor->name,
-                    'email' => $profesor->email ?? '',
-                    'telefono' => $profesor->celular ?? '',
-                    'tipo' => 'profesor',
-                    'display' => $profesor->run_profesor.' - '.$profesor->name.' (Profesor)',
-                ];
-            }
-
-            // Buscar en solicitantes (tabla: solicitantes)
-            $solicitantes = Solicitante::on('tenant')
-                ->where('run_solicitante', 'LIKE', '%'.$termino.'%')
-                ->orWhere('nombre', 'LIKE', '%'.$termino.'%')
-                ->where('activo', true)
-                ->limit(10)
-                ->get();
-
-            foreach ($solicitantes as $solicitante) {
-                $personas[] = [
-                    'run' => $solicitante->run_solicitante,
-                    'nombre' => $solicitante->nombre,
-                    'email' => $solicitante->correo ?? '',
-                    'telefono' => $solicitante->telefono ?? '',
-                    'tipo' => 'solicitante',
-                    'display' => $solicitante->run_solicitante.' - '.$solicitante->nombre.' (Solicitante)',
-                ];
-            }
+            $personas = $this->reservaService->buscarPersonas($termino);
 
             return response()->json([
                 'success' => true,
@@ -349,11 +267,11 @@ class QuickActionsController extends Controller
                 'termino_buscado' => $termino,
             ]);
         } catch (\Exception $e) {
-            Log::error('Error al buscar personas: '.$e->getMessage());
+            Log::error('Error al buscar personas: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al buscar personas: '.$e->getMessage(),
+                'message' => 'Error al buscar personas: ' . $e->getMessage(),
                 'personas' => [],
                 'error_details' => $e->getMessage(),
             ], 500);
@@ -361,13 +279,12 @@ class QuickActionsController extends Controller
     }
 
     /**
-     * Buscar asignaturas por código o nombre (autocompletado).
+     * Buscar asignaturas por código o nombre.
      */
-    public function buscarAsignaturas(Request $request)
+    public function buscarAsignaturas(Request $request): JsonResponse
     {
         try {
             $termino = $request->input('q', '');
-
             if (strlen($termino) < 2) {
                 return response()->json([
                     'success' => false,
@@ -376,33 +293,20 @@ class QuickActionsController extends Controller
                 ]);
             }
 
-            // Buscar asignaturas por código o nombre
-            $asignaturas = Asignatura::where('codigo_asignatura', 'LIKE', '%'.$termino.'%')
-                ->orWhere('nombre_asignatura', 'LIKE', '%'.$termino.'%')
-                ->limit(20)
-                ->get();
-
-            $resultado = $asignaturas->map(function ($asignatura) {
-                return [
-                    'id_asignatura' => $asignatura->id_asignatura,
-                    'codigo_asignatura' => $asignatura->codigo_asignatura,
-                    'nombre_asignatura' => $asignatura->nombre_asignatura,
-                    'display' => $asignatura->codigo_asignatura.' - '.$asignatura->nombre_asignatura,
-                ];
-            });
+            $asignaturas = $this->reservaService->buscarAsignaturas($termino);
 
             return response()->json([
                 'success' => true,
-                'asignaturas' => $resultado,
-                'count' => $resultado->count(),
+                'asignaturas' => $asignaturas,
+                'count' => count($asignaturas),
                 'termino_buscado' => $termino,
             ]);
         } catch (\Exception $e) {
-            Log::error('Error al buscar asignaturas: '.$e->getMessage());
+            Log::error('Error al buscar asignaturas: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al buscar asignaturas: '.$e->getMessage(),
+                'message' => 'Error al buscar asignaturas: ' . $e->getMessage(),
                 'asignaturas' => [],
                 'error_details' => $e->getMessage(),
             ], 500);
@@ -410,330 +314,9 @@ class QuickActionsController extends Controller
     }
 
     /**
-     * Procesar creación de nueva reserva.
+     * Verificar conflictos de horarios antes de reservar.
      */
-    public function procesarCrearReserva(Request $request)
-    {
-        try {
-            // Validar datos básicos - Teléfono es OPCIONAL
-            $request->validate([
-                'nombre' => 'required|string|max:255',
-                'run' => 'required|string|max:20',
-                'correo' => 'required|email|max:255',
-                'telefono' => 'nullable|string|max:20',  // OPCIONAL - puede ser null
-                'tipo' => 'required|in:profesor,solicitante,colaborador',
-                'id_asignatura' => 'nullable|string',
-                'espacio' => 'required|string',
-                'fecha' => 'required|date',
-                'modulo_inicial' => 'required|integer|min:1|max:16',
-                'modulo_final' => 'required|integer|min:1|max:16',
-                'observaciones' => 'nullable|string|max:500',
-                'nombre_actividad' => 'nullable|string|max:255',
-                'descripcion_actividad' => 'nullable|string|max:500',
-                'forzar' => 'nullable|boolean',
-            ]);
-
-            // Normalizar RUN
-            $runNormalizado = $this->normalizeRun($request->run);
-
-            $idAsignatura = $request->id_asignatura;
-            if ($idAsignatura === 'otro') {
-                $idAsignatura = null;
-            }
-
-            if ($idAsignatura && !Asignatura::where('id_asignatura', $idAsignatura)->exists()) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'La asignatura seleccionada no existe en este tenant',
-                ], 422);
-            }
-
-            // Validar que si es profesor o colaborador tenga asignatura
-            if ($request->tipo === 'colaborador' && !$idAsignatura) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Debe seleccionar una asignatura para las reservas de profesor colaborador',
-                ], 400);
-            }
-
-            // Validar que si es solicitante externo tenga nombre de actividad
-            if ($request->tipo === 'solicitante' && !$request->nombre_actividad) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Debe indicar el nombre de la actividad para reservas de solicitantes externos',
-                ], 400);
-            }
-
-            // Verificar que el módulo inicial sea menor o igual al final
-            if ($request->modulo_inicial > $request->modulo_final) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'El módulo inicial no puede ser mayor al módulo final',
-                ], 400);
-            }
-
-            // Verificar que el espacio existe
-            $espacio = Espacio::where('id_espacio', $request->espacio)->first();
-            if (!$espacio) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'El espacio seleccionado no existe',
-                ], 400);
-            }
-
-            // Obtener día de la semana de la fecha de la reserva
-            $diasSemana = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
-            $diaReserva = $diasSemana[Carbon::parse($request->fecha)->dayOfWeek];
-
-            // Prefijo del día (ej: "JU" para jueves)
-            $prefijosDias = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
-            $prefijoReserva = $prefijosDias[Carbon::parse($request->fecha)->dayOfWeek];
-
-            // Construir id_modulo (ej: "JU.5,JU.6")
-            $modulosReserva = [];
-            for ($i = $request->modulo_inicial; $i <= $request->modulo_final; ++$i) {
-                $modulosReserva[] = $prefijoReserva.'.'.$i;
-            }
-            $idModuloString = implode(',', $modulosReserva);
-            $idModuloInicial = $prefijoReserva.'.'.$request->modulo_inicial;
-            $idModuloFinal = $prefijoReserva.'.'.$request->modulo_final;
-
-            // Horarios predefinidos para módulos (sin depender de la tabla Modulo)
-            // Esto permite crear reservas manuales sin que exista el módulo en la BD
-            $horariosModulos = [
-                1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-                2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-                3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-                4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-                5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-                6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-                7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-                8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-                9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-                10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-                11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-                12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-                13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-                14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-                15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-            ];
-
-            // Obtener horas de los módulos inicial y final
-            // Primero intentar obtener de la tabla Modulo (si existen registros)
-            $moduloInicial = \App\Models\Modulo::where('id_modulo', $idModuloInicial)->first();
-            $moduloFinal = \App\Models\Modulo::where('id_modulo', $idModuloFinal)->first();
-
-            // Si no existen módulos en la BD, usar horarios predefinidos
-            if ($moduloInicial) {
-                $horaInicio = $moduloInicial->hora_inicio;
-            } else {
-                $horaInicio = $horariosModulos[$request->modulo_inicial]['inicio'] ?? '08:10:00';
-            }
-
-            if ($moduloFinal) {
-                $horaFin = $moduloFinal->hora_termino;
-            } else {
-                $horaFin = $horariosModulos[$request->modulo_final]['fin'] ?? '09:00:00';
-            }
-
-            $duracionModulos = $request->modulo_final - $request->modulo_inicial + 1;
-
-            // VALIDAR QUE NO EXISTA UNA RESERVA ACTIVA EN ESE ESPACIO Y FECHA para los mismos módulos
-            $reservaExistente = Reserva::where('id_espacio', $request->espacio)
-                ->where('fecha_reserva', $request->fecha)
-                ->whereIn('estado', ['activa', 'programada'])
-                ->where(function ($q) use ($request) {
-                    // Verificar solapamiento de módulos
-                    $q->where(function ($inner) use ($request) {
-                        $inner
-                            ->where('modulo_inicio', '<=', $request->modulo_final)
-                            ->where('modulo_fin', '>=', $request->modulo_inicial);
-                    });
-                })
-                ->first();
-
-            if ($reservaExistente) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Ya existe una reserva activa para el espacio '.$request->espacio
-                        .' el día '.$request->fecha.' en los módulos solicitados. '
-                        .'Por favor seleccione otro horario o espacio.',
-                    'reserva_conflicto' => $reservaExistente->id_reserva,
-                ], 409);  // 409 Conflict
-            }
-
-            // Verificar conflictos con planificaciones académicas (a menos que se fuerce)
-            if (!$request->input('forzar', false)) {
-                $periodo = SemesterHelper::getCurrentPeriod(Carbon::parse($request->fecha));
-                $conflictoPlanificacion = false;
-
-                for ($modulo = $request->modulo_inicial; $modulo <= $request->modulo_final; ++$modulo) {
-                    $idModuloBusqueda = $prefijoReserva.'.'.$modulo;
-                    $planificacionExistente = Planificacion_Asignatura::where('id_espacio', $request->espacio)
-                        ->where('id_modulo', $idModuloBusqueda)
-                        ->whereHas('horario', function ($q) use ($periodo) {
-                            $q->where('periodo', $periodo);
-                        })
-                        ->first();
-
-                    if ($planificacionExistente) {
-                        $conflictoPlanificacion = true;
-                        break;
-                    }
-                }
-
-                if ($conflictoPlanificacion) {
-                    return response()->json([
-                        'success' => false,
-                        'mensaje' => 'El espacio '.$request->espacio.' tiene clases programadas en los módulos solicitados. '
-                            .'Use la opción "Forzar reserva" (mantenga presionado 3 segundos) para reservar igualmente.',
-                        'tipo_conflicto' => 'planificacion',
-                    ], 409);
-                }
-            } else {
-            }
-
-            // Generar ID único para la reserva
-            $idReserva = 'RES-'.strtoupper(uniqid());
-
-            // Preparar observaciones con información de creación manual
-            $usuario = auth()->user();
-            $rangoModulos = 'Módulos: '.$request->modulo_inicial.'-'.$request->modulo_final.' | ';
-            $forzadoTag = $request->input('forzar', false) ? '⚠️ RESERVA FORZADA (sobre planificación existente) | ' : '';
-            $observacionesAutomaticas = $forzadoTag.'RESERVA CREADA MANUALMENTE por '.($usuario->name ?? 'Administrador').' el '.now()->format('d/m/Y H:i:s').' | '.$rangoModulos;
-            $observacionesCompletas = $observacionesAutomaticas.($request->observaciones ?? '');
-
-            // Preparar datos de la reserva
-            // Campo modulos es unsignedSmallInteger - calculamos duración en módulos (ya se calculó antes)
-
-            // Determinar si la reserva es para ahora o es programada con antelación
-            $fechaActual = now()->format('Y-m-d');
-            $horaActualStr = now()->format('H:i:s');
-            $esMismoDia = ($request->fecha === $fechaActual);
-
-            // Determinar si estamos dentro de la franja horaria de los módulos reservados
-            $estaEnFranjaActual = false;
-            if ($esMismoDia) {
-                $horaInicioModulo = $horariosModulos[$request->modulo_inicial]['inicio'] ?? null;
-                $horaFinModulo = $horariosModulos[$request->modulo_final]['fin'] ?? null;
-                if ($horaInicioModulo && $horaFinModulo) {
-                    $estaEnFranjaActual = ($horaActualStr >= $horaInicioModulo && $horaActualStr <= $horaFinModulo);
-                }
-            }
-
-            // Si es el mismo día Y estamos dentro de la franja → activa
-            // En cualquier otro caso → programada (con antelación)
-            $estadoReserva = ($esMismoDia && $estaEnFranjaActual) ? 'activa' : 'programada';
-
-            $datosReserva = [
-                'id_reserva' => $idReserva,
-                'fecha_reserva' => $request->fecha,
-                'id_espacio' => $request->espacio,
-                'id_asignatura' => $idAsignatura,
-                'modulos' => $duracionModulos,
-                'modulo_inicio' => $request->modulo_inicial,
-                'modulo_fin' => $request->modulo_final,
-                'hora' => $horaInicio,
-                'hora_salida' => $horaFin,
-                'tipo_reserva' => ($request->tipo === 'profesor' || $request->tipo === 'colaborador') && $idAsignatura ? 'clase' : 'espontanea',
-                'estado' => $estadoReserva,
-                'id_modulo' => $idModuloString,
-                'observaciones' => $observacionesCompletas,
-                'nombre_actividad' => $request->nombre_actividad,
-                'descripcion_actividad' => $request->descripcion_actividad,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ];
-
-            // Asignar responsable según el tipo
-            if ($request->tipo === 'profesor' || $request->tipo === 'colaborador') {
-                // Usar updateOrCreate para evitar errores de duplicidad y mantener datos actualizados
-                $tipoProfesor = $request->tipo === 'colaborador' ? 'Colaborador' : 'Invitado';
-
-                $profesor = Profesor::updateOrCreate(
-                    ['run_profesor' => $runNormalizado],
-                    [
-                        'name' => $request->nombre,
-                        'email' => $request->correo,
-                        'celular' => $request->telefono,
-                        'tipo_profesor' => $tipoProfesor,
-                    ]
-                );
-
-                $datosReserva['run_profesor'] = $profesor->run_profesor;
-            } else {
-                // Usar updateOrCreate para solicitantes en la BD tenant
-                $solicitante = Solicitante::on('tenant')->updateOrCreate(
-                    ['run_solicitante' => $runNormalizado],
-                    [
-                        'nombre' => $request->nombre,
-                        'correo' => $request->correo,
-                        'telefono' => $request->telefono,
-                        'tipo_solicitante' => 'visitante',
-                        'activo' => true,
-                        'fecha_registro' => now(),
-                    ]
-                );
-
-                $datosReserva['run_solicitante'] = $solicitante->run_solicitante;
-            }
-
-            // Crear la reserva
-            $reserva = Reserva::create($datosReserva);
-
-            // Verificar si la reserva es actual para ocupar el espacio automáticamente
-            $espacioOcupado = $this->ocuparEspacioSiEsReservaActual($reserva);
-
-            // [NUEVO] Limpiar el caché de estados para que el mapa se actualice inmediatamente
-            $this->limpiarCachéEstados();
-
-            $mensaje = 'Reserva creada exitosamente';
-            if ($estadoReserva === 'programada') {
-                $mensaje .= '. La reserva queda como PROGRAMADA. El solicitante debe escanear su carnet/QR en el espacio al momento de llegar para activarla';
-            } elseif ($espacioOcupado) {
-                $mensaje .= '. Espacio '.$request->espacio.' marcado como ocupado automáticamente';
-            }
-
-            return response()->json([
-                'success' => true,
-                'mensaje' => $mensaje,
-                'id_reserva' => $idReserva,
-                'datos' => [
-                    'responsable' => $request->nombre,
-                    'espacio' => $espacio->nombre_espacio,
-                    'id_espacio' => $espacio->id_espacio,
-                    'fecha' => $request->fecha,
-                    'modulos' => $request->modulo_inicial.' - '.$request->modulo_final,
-                    'hora' => $horaInicio,
-                    'tipo' => $request->tipo === 'profesor' ? 'Académica' : 'Externa',
-                    'estado' => $estadoReserva === 'programada' ? 'Programada' : 'Activa',
-                    'nombre_actividad' => $request->nombre_actividad,
-                    'creado_por' => $usuario->name ?? 'Administrador',
-                    'espacio_ocupado' => $espacioOcupado,
-                ],
-            ]);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Datos inválidos: '.collect($e->errors())->flatten()->implode(', '),
-                'errores' => $e->errors(),
-            ], 422);
-        } catch (\Exception $e) {
-            Log::error('❌ Error al crear reserva en Quick Actions: '.$e->getMessage());
-
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Error interno del servidor: '.$e->getMessage(),
-                'error_details' => $e->getMessage(),
-            ], 500);
-        }
-    }
-
-    /**
-     * Verificar conflictos de planificación para un espacio/fecha/módulos
-     * Retorna las clases programadas que chocan con la reserva solicitada.
-     */
-    public function verificarConflictos(Request $request)
+    public function verificarConflictos(Request $request): JsonResponse
     {
         try {
             $request->validate([
@@ -743,233 +326,34 @@ class QuickActionsController extends Controller
                 'modulo_final' => 'required|integer|min:1|max:16',
             ]);
 
-            $conflictos = [];
+            $resultado = $this->reservaService->verificarConflictos($request->all());
 
-            // 1. Verificar planificaciones académicas regulares (clases del semestre)
-            $fechaReserva = Carbon::parse($request->fecha);
-            $prefijosDias = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
-            $prefijoDia = $prefijosDias[$fechaReserva->dayOfWeek];
-            $periodo = SemesterHelper::getCurrentPeriod($fechaReserva);
-
-            // Buscar planificaciones que ocupen el espacio en los módulos solicitados
-            for ($modulo = $request->modulo_inicial; $modulo <= $request->modulo_final; ++$modulo) {
-                $idModulo = $prefijoDia.'.'.$modulo;
-
-                $planificacion = Planificacion_Asignatura::with(['asignatura.profesor', 'asignatura.carrera', 'modulo'])
-                    ->where('id_espacio', $request->espacio)
-                    ->where('id_modulo', $idModulo)
-                    ->whereHas('horario', function ($q) use ($periodo) {
-                        $q->where('periodo', $periodo);
-                    })
-                    ->first();
-
-                if ($planificacion) {
-                    $conflictos[] = [
-                        'tipo' => 'planificacion',
-                        'modulo' => $modulo,
-                        'id_modulo' => $idModulo,
-                        'asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin nombre',
-                        'codigo' => $planificacion->asignatura->codigo_asignatura ?? '-',
-                        'profesor' => $planificacion->horario->profesor->name ?? 'Sin profesor',
-                        'carrera' => $planificacion->asignatura->carrera->nombre ?? '-',
-                    ];
-                }
-            }
-
-            // 2. Verificar reservas existentes (activas o programadas)
-            $reservaExistente = Reserva::with(['profesor', 'solicitante', 'asignatura'])
-                ->where('id_espacio', $request->espacio)
-                ->where('fecha_reserva', $request->fecha)
-                ->whereIn('estado', ['activa', 'programada'])
-                ->where(function ($q) use ($request) {
-                    $q->where(function ($inner) use ($request) {
-                        $inner
-                            ->where('modulo_inicio', '<=', $request->modulo_final)
-                            ->where('modulo_fin', '>=', $request->modulo_inicial);
-                    });
-                })
-                ->get();
-
-            foreach ($reservaExistente as $reserva) {
-                $conflictos[] = [
-                    'tipo' => 'reserva',
-                    'id_reserva' => $reserva->id_reserva,
-                    'estado' => $reserva->estado,
-                    'modulo_inicio' => $reserva->modulo_inicio,
-                    'modulo_fin' => $reserva->modulo_fin,
-                    'responsable' => $reserva->profesor->name ?? $reserva->solicitante->nombre ?? 'Desconocido',
-                    'asignatura' => $reserva->asignatura->nombre_asignatura ?? $reserva->nombre_actividad ?? '-',
-                ];
-            }
-
-            return response()->json([
-                'success' => true,
-                'tiene_conflictos' => count($conflictos) > 0,
-                'conflictos' => $conflictos,
-            ]);
+            return response()->json(array_merge(['success' => true], $resultado));
         } catch (\Exception $e) {
-            Log::error('Error al verificar conflictos: '.$e->getMessage());
+            Log::error('Error al verificar conflictos: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'mensaje' => 'Error al verificar conflictos: '.$e->getMessage(),
+                'mensaje' => 'Error al verificar conflictos: ' . $e->getMessage(),
             ], 500);
         }
     }
 
     /**
-     * Cambiar estado de un espacio.
+     * Crear una reserva (puntual o recurrente).
      */
-    public function cambiarEstadoEspacio(Request $request, $codigo)
+    public function procesarCrearReserva(CrearReservaRapidaRequest $request): JsonResponse
     {
         try {
-            // Validar el estado
-            $request->validate([
-                'estado' => 'required|in:Disponible,Ocupado,Mantenimiento',
-            ]);
+            $resultado = $this->reservaService->crearReserva($request->validated(), $request->user());
 
-            // Buscar el espacio solo por id_espacio
-            $espacio = Espacio::where('id_espacio', $codigo)->first();
-
-            if (!$espacio) {
-                Log::error("❌ Espacio {$codigo} no encontrado");
-
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Espacio no encontrado',
-                ], 404);
-            }
-
-            // Obtener estado anterior
-            $estadoAnterior = $espacio->estado;
-
-            // Si el nuevo estado es igual al anterior, no hacer nada
-            if ($estadoAnterior === $request->estado) {
-                Log::warning("⚠️ Espacio {$codigo} ya estaba en estado {$request->estado}");
-
-                return response()->json([
-                    'success' => true,
-                    'mensaje' => "Espacio ya se encontraba en estado {$request->estado}",
-                    'espacio' => [
-                        'codigo' => $espacio->id_espacio,
-                        'nombre' => $espacio->nombre_espacio,
-                        'estado_anterior' => $estadoAnterior,
-                        'estado_nuevo' => $request->estado,
-                        'reservas_finalizadas' => [],
-                    ],
-                ]);
-            }
-
-            // Actualizar estado - verificamos qué campo usar
-            // El campo 'estado' es el estándar definido en las migraciones
-            if (Schema::connection('tenant')->hasColumn('espacios', 'estado_espacio')) {
-                $espacio->estado_espacio = $request->estado;
-            }
-
-            // Siempre actualizamos el campo 'estado' que es el principal
-            $espacio->estado = $request->estado;
-
-            // Guardar cambios
-            if (!$espacio->save()) {
-                Log::error("❌ Error al guardar cambios en espacio {$codigo}");
-
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Error al guardar los cambios del espacio',
-                ], 500);
-            }
-
-            Log::info("✅ Estado del espacio {$codigo} actualizado de {$estadoAnterior} a {$request->estado}");
-
-            // [NUEVO] Limpiar el caché de estados
-            $this->limpiarCachéEstados();
-
-            // Si el espacio se libera (pasa a Disponible), verificar reservas activas actuales
-            $reservasFinalizadas = [];
-            if ($request->estado === 'Disponible' && in_array($estadoAnterior, ['Ocupado', 'Reservado'])) {
-                Log::info("🔄 Finalizando reservas activas para espacio {$codigo}");
-                $reservasFinalizadas = $this->finalizarReservasActivasActuales($codigo);
-
-                if (!empty($reservasFinalizadas)) {
-                    Log::info('✅ Se finalizaron '.count($reservasFinalizadas)." reservas para espacio {$codigo}: ".implode(', ', $reservasFinalizadas));
-                } else {
-                    Log::info("ℹ️ No había reservas activas para finalizar en espacio {$codigo}");
-                }
-            }
-
-            $mensaje = "Estado del espacio {$codigo} cambiado de {$estadoAnterior} a {$request->estado}";
-            if (!empty($reservasFinalizadas)) {
-                $cantidadReservas = count($reservasFinalizadas);
-                $mensaje .= ". Se finalizaron automáticamente {$cantidadReservas} reserva(s) activa(s): ".implode(', ', $reservasFinalizadas);
-            }
-
-            return response()->json([
-                'success' => true,
-                'mensaje' => $mensaje,
-                'espacio' => [
-                    'codigo' => $espacio->id_espacio,
-                    'nombre' => $espacio->nombre_espacio,
-                    'estado_anterior' => $estadoAnterior,
-                    'estado_nuevo' => $request->estado,
-                    'reservas_finalizadas' => $reservasFinalizadas,
-                ],
-            ]);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Estado inválido: '.collect($e->errors())->flatten()->implode(', '),
-            ], 422);
+            return response()->json($resultado, $resultado['status'] ?? 200);
         } catch (\Exception $e) {
-            Log::error('❌ Error al cambiar estado de espacio: '.$e->getMessage().' | Trace: '.$e->getTraceAsString());
+            Log::error('❌ Error general al crear reserva: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'mensaje' => 'Error interno del servidor: '.$e->getMessage(),
-            ], 500);
-        }
-    }
-
-    /**
-     * Liberar todos los espacios ocupados (Acción Masiva).
-     */
-    public function liberacionMasiva(Request $request)
-    {
-        try {
-            // 1. Obtener todos los espacios que no estén en mantenimiento
-            $espacios = Espacio::whereNotIn('estado', ['Mantención', 'Mantenimiento'])->get();
-
-            $conteo = 0;
-            foreach ($espacios as $espacio) {
-                // Solo procesar si estaba ocupado o para asegurar estado disponible
-                $estadoAnterior = $espacio->estado;
-
-                // Cambiar estado a Disponible
-                $espacio->estado = 'Disponible';
-                if (Schema::connection('tenant')->hasColumn('espacios', 'estado_espacio')) {
-                    $espacio->estado_espacio = 'Disponible';
-                }
-                $espacio->save();
-
-                // Si estaba ocupado, finalizar reservas activas
-                if ($estadoAnterior === 'Ocupado') {
-                    $this->finalizarReservasActivasActuales($espacio->id_espacio);
-                }
-                ++$conteo;
-            }
-
-            // Limpiar caché de estados
-            $this->limpiarCachéEstados();
-
-            return response()->json([
-                'success' => true,
-                'mensaje' => "Se han procesado {$conteo} espacios. Todos han sido marcados como Disponibles.",
-            ]);
-        } catch (\Exception $e) {
-            Log::error('❌ Error en liberación masiva: '.$e->getMessage());
-
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Error al realizar la liberación masiva: '.$e->getMessage(),
+                'mensaje' => 'Error interno del servidor: ' . $e->getMessage(),
             ], 500);
         }
     }
@@ -977,605 +361,135 @@ class QuickActionsController extends Controller
     /**
      * Cambiar estado de una reserva.
      */
-    public function cambiarEstadoReserva(Request $request, $id)
+    public function cambiarEstadoReserva(Request $request, $id): JsonResponse
     {
         try {
             $request->validate([
                 'estado' => 'required|in:activa,programada,finalizada,cancelada',
             ]);
 
-            // Buscar reserva por id_reserva (que es string, no int)
-            $reserva = Reserva::where('id_reserva', $id)->first();
+            $resultado = $this->reservaService->cambiarEstadoReserva((string) $id, $request->estado);
 
-            if (!$reserva) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Reserva no encontrada',
-                ], 404);
-            }
-
-            $estadoAnterior = $reserva->estado ?? 'activa';
-
-            // Actualizar el campo estado
-            $reserva->estado = $request->estado;
-
-            // Variables para el control del espacio
-            $espacioLiberado = false;
-            $espacioId = $reserva->id_espacio;
-
-            // Actualizar hora de salida si se finaliza
-            if ($request->estado === 'finalizada') {
-                $reserva->hora_salida = now()->format('H:i:s');
-
-                // Verificar si es una reserva actual para liberar el espacio
-                $espacioLiberado = $this->liberarEspacioSiEsReservaActual($reserva);
-            }
-
-            $reserva->save();
-
-            // [NUEVO] Limpiar el caché de estados
-            $this->limpiarCachéEstados();
-
-            $mensaje = "Reserva {$id} {$request->estado} correctamente";
-            if ($request->estado === 'finalizada') {
-                $mensaje .= " (hora de salida: {$reserva->hora_salida})";
-                if ($espacioLiberado) {
-                    $mensaje .= ". Espacio {$espacioId} liberado automáticamente";
-                }
-            }
-
-            return response()->json([
-                'success' => true,
-                'mensaje' => $mensaje,
-                'reserva' => [
-                    'id' => $reserva->id_reserva,
-                    'estado_anterior' => $estadoAnterior,
-                    'estado_nuevo' => $request->estado,
-                    'hora_salida' => $reserva->hora_salida,
-                    'espacio' => $reserva->espacio->nombre_espacio ?? 'Sin espacio',
-                    'usuario' => $reserva->nombreUsuario ?? 'Sin usuario',
-                    'espacio_liberado' => $espacioLiberado,
-                ],
-            ]);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return response()->json([
-                'success' => false,
-                'mensaje' => 'Estado inválido: '.collect($e->errors())->flatten()->implode(', '),
-            ], 422);
+            return response()->json($resultado, $resultado['status'] ?? 200);
         } catch (\Exception $e) {
-            Log::error('❌ Error al cambiar estado de reserva: '.$e->getMessage());
+            Log::error('❌ Error al cambiar estado de reserva: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'mensaje' => 'Error interno del servidor: '.$e->getMessage(),
+                'mensaje' => 'Error interno del servidor: ' . $e->getMessage(),
             ], 500);
         }
     }
 
     /**
-     * Liberar espacio automáticamente al finalizar una reserva
-     * Versión mejorada: libera el espacio si no hay más reservas activas actuales o futuras inmediatas.
+     * Cancelar y eliminar definitivamente una reserva (borrado físico).
      */
-    private function liberarEspacioSiEsReservaActual($reserva)
+    public function eliminarReserva($id): JsonResponse
     {
         try {
-            // Obtener fecha y hora actual
-            $fechaActual = now()->format('Y-m-d');
-            $horaActual = now()->format('H:i:s');
-            $horaActualEnMinutos = $this->convertirHoraAMinutos($horaActual);
+            $resultado = $this->reservaService->eliminarReserva((string) $id);
 
-            // Verificar si hay otras reservas activas en el mismo espacio que deban seguir ocupándolo
-            $otrasReservasActivas = Reserva::where('id_espacio', $reserva->id_espacio)
-                ->where('estado', 'activa')
-                ->where('id_reserva', '!=', $reserva->id_reserva)  // Excluir la reserva que se está finalizando
-                ->where('fecha_reserva', $fechaActual)
-                ->get();
-
-            // Verificar si alguna de estas reservas está actualmente en curso
-            $hayReservaEnCurso = false;
-            foreach ($otrasReservasActivas as $otraReserva) {
-                $horaInicioOtra = $this->convertirHoraAMinutos($otraReserva->hora);
-
-                // Estimar duración basada en módulos o asumir 1 hora
-                $duracionEstimada = 60;  // minutos por defecto
-                if ($otraReserva->observaciones && preg_match('/Módulos: (\d+)-(\d+)/', $otraReserva->observaciones, $matches)) {
-                    $modulosCount = (int) $matches[2] - (int) $matches[1] + 1;
-                    $duracionEstimada = $modulosCount * 50;  // 50 minutos por módulo
-                } elseif (is_numeric($otraReserva->modulos)) {
-                    $duracionEstimada = (int) $otraReserva->modulos * 50;
-                }
-
-                $horaFinEstimada = $horaInicioOtra + $duracionEstimada;
-
-                // Si la hora actual está dentro del rango de esta reserva
-                if ($horaActualEnMinutos >= $horaInicioOtra && $horaActualEnMinutos <= $horaFinEstimada) {
-                    $hayReservaEnCurso = true;
-
-                    break;
-                }
-            }
-
-            // Solo liberar el espacio si:
-            $fechaReserva = $reserva->fecha_reserva instanceof Carbon
-                ? $reserva->fecha_reserva->format('Y-m-d')
-                : substr($reserva->fecha_reserva, 0, 10);
-
-            if ($fechaReserva === $fechaActual && !$hayReservaEnCurso) {
-                $espacio = Espacio::where('id_espacio', $reserva->id_espacio)->first();
-                if ($espacio) {
-                    $estadoActual = Schema::hasColumn('espacios', 'estado_espacio') ? $espacio->estado_espacio : $espacio->estado;
-
-                    if ($estadoActual === 'Ocupado') {
-                        if (Schema::hasColumn('espacios', 'estado_espacio')) {
-                            $espacio->estado_espacio = 'Disponible';
-                        } else {
-                            $espacio->estado = 'Disponible';
-                        }
-                        $espacio->save();
-
-                        return true;
-                    }
-                }
-            } else {
-                $motivo = $fechaReserva !== $fechaActual ? 'no es del día actual' : 'hay otras reservas activas en curso';
-            }
-
-            return false;
+            return response()->json($resultado, $resultado['status'] ?? 200);
         } catch (\Exception $e) {
-            Log::error('❌ Error al verificar liberación de espacio: '.$e->getMessage());
+            Log::error('❌ Error al eliminar reserva: ' . $e->getMessage());
 
-            return false;
+            return response()->json([
+                'success' => false,
+                'mensaje' => 'Error interno del servidor: ' . $e->getMessage(),
+            ], 500);
         }
     }
 
     /**
-     * Ocupar espacio automáticamente si la reserva creada es actual
-     * (misma fecha y el módulo actual coincide con el horario de la reserva).
+     * Actualizar datos de una reserva existente.
      */
-    private function ocuparEspacioSiEsReservaActual($reserva)
+    public function actualizarReserva(Request $request, $id): JsonResponse
     {
         try {
-            // Obtener fecha y hora actual
-            $fechaActual = now()->format('Y-m-d');
-            $horaActual = now()->format('H:i:s');
-
-            // Verificar si la reserva es del día actual
-            // NOTA: fecha_reserva es un objeto Carbon (por el cast), por lo que necesitamos formatearlo
-            $fechaReserva = $reserva->fecha_reserva instanceof Carbon
-                ? $reserva->fecha_reserva->format('Y-m-d')
-                : $reserva->fecha_reserva;
-
-            if ($fechaReserva !== $fechaActual) {
-                return false;
-            }
-
-            // Mapeo de módulos a horarios (mismo que el método de liberación)
-            $horariosModulos = [
-                1 => ['inicio' => '08:10:00', 'fin' => '09:00:00'],
-                2 => ['inicio' => '09:10:00', 'fin' => '10:00:00'],
-                3 => ['inicio' => '10:10:00', 'fin' => '11:00:00'],
-                4 => ['inicio' => '11:10:00', 'fin' => '12:00:00'],
-                5 => ['inicio' => '12:10:00', 'fin' => '13:00:00'],
-                6 => ['inicio' => '13:10:00', 'fin' => '14:00:00'],
-                7 => ['inicio' => '14:10:00', 'fin' => '15:00:00'],
-                8 => ['inicio' => '15:10:00', 'fin' => '16:00:00'],
-                9 => ['inicio' => '16:10:00', 'fin' => '17:00:00'],
-                10 => ['inicio' => '17:10:00', 'fin' => '18:00:00'],
-                11 => ['inicio' => '18:10:00', 'fin' => '19:00:00'],
-                12 => ['inicio' => '19:10:00', 'fin' => '20:00:00'],
-                13 => ['inicio' => '20:10:00', 'fin' => '21:00:00'],
-                14 => ['inicio' => '21:10:00', 'fin' => '22:00:00'],
-                15 => ['inicio' => '22:10:00', 'fin' => '23:00:00'],
-            ];
-
-            // Determinar módulo actual basado en la hora
-            $moduloActual = null;
-            foreach ($horariosModulos as $modulo => $horario) {
-                if ($horaActual >= $horario['inicio'] && $horaActual <= $horario['fin']) {
-                    $moduloActual = $modulo;
-                    break;
-                }
-            }
-
-            if (!$moduloActual) {
-                return false;
-            }
-
-            // Verificar si la reserva incluye el módulo actual
-            // Para reservas recién creadas, usar la información de módulos
-            $modulosReserva = $reserva->modulos;
-            $moduloInicio = null;
-            $moduloFin = null;
-
-            // Primero intentar extraer de las observaciones que contienen "Módulos: X-Y"
-            if ($reserva->observaciones && preg_match('/Módulos: (\d+)-(\d+)/', $reserva->observaciones, $matches)) {
-                $moduloInicio = (int) $matches[1];
-                $moduloFin = (int) $matches[2];
-            } elseif ($modulosReserva && preg_match('/(\d+)\s*-\s*(\d+)/', $modulosReserva, $matches)) {
-                // Si modulos tiene formato "X - Y"
-                $moduloInicio = (int) $matches[1];
-                $moduloFin = (int) $matches[2];
-            } elseif (is_numeric($modulosReserva)) {
-                // Si modulos es la duración, usar la hora de inicio para determinar módulos
-                $horaReserva = $reserva->hora;
-                foreach ($horariosModulos as $modulo => $horario) {
-                    if ($horaReserva >= $horario['inicio'] && $horaReserva <= $horario['fin']) {
-                        $moduloInicio = $modulo;
-                        $moduloFin = $modulo + (int) $modulosReserva - 1;
-                        break;
-                    }
-                }
-            }
-
-            // Si aún no se determinaron, usar la hora de la reserva
-            if (!$moduloInicio || !$moduloFin) {
-                $horaReserva = $reserva->hora;
-                foreach ($horariosModulos as $modulo => $horario) {
-                    if ($horaReserva >= $horario['inicio'] && $horaReserva <= $horario['fin']) {
-                        $moduloInicio = $modulo;
-                        // Asumir duración de 1 módulo si no se puede determinar
-                        $moduloFin = is_numeric($modulosReserva) ? $modulo + (int) $modulosReserva - 1 : $modulo;
-                        break;
-                    }
-                }
-            }
-
-            // Verificar si el módulo actual está dentro del rango de la reserva
-            // IMPORTANTE: También verificar que la hora de inicio ya haya pasado
-            if ($moduloInicio && $moduloFin && $moduloActual >= $moduloInicio && $moduloActual <= $moduloFin) {
-                // Verificar que la hora de inicio de la reserva ya haya llegado o pasado
-                $horaReserva = $reserva->hora;
-                if ($horaActual >= $horaReserva) {
-                    // Es una reserva actual - ocupar el espacio
-                    $espacio = Espacio::where('id_espacio', $reserva->id_espacio)->first();
-                    if ($espacio) {
-                        $estadoActual = Schema::hasColumn('espacios', 'estado_espacio') ? $espacio->estado_espacio : $espacio->estado;
-                        if ($estadoActual === 'Disponible') {
-                            if (Schema::hasColumn('espacios', 'estado_espacio')) {
-                                $espacio->estado_espacio = 'Ocupado';
-                            } else {
-                                $espacio->estado = 'Ocupado';
-                            }
-                            $espacio->save();
-
-                            return true;
-                        }
-                    } elseif ($espacio) {
-                    }
-                } else {
-                }
-            } else {
-            }
-
-            return false;
-        } catch (\Exception $e) {
-            Log::error('❌ Error al verificar ocupación de espacio: '.$e->getMessage());
-
-            return false;
-        }
-    }
-
-    /**
-     * Finalizar reservas activas cuando se libera un espacio manualmente
-     * Finaliza la última reserva activa de hoy y todas las posteriores en cascada.
-     */
-    private function finalizarReservasActivasActuales($codigoEspacio)
-    {
-        try {
-            // Obtener fecha y hora actual
-            $fechaActual = now()->format('Y-m-d');
-            $horaActual = now()->format('H:i:s');
-
-            // 🔧 FIX: Buscar TODAS las reservas activas para este espacio (no solo de hoy)
-            // Cuando se libera un espacio manualmente, se deben finalizar todas las reservas activas
-            $reservasActivas = Reserva::where('id_espacio', $codigoEspacio)
-                ->where('estado', 'activa')
-                ->orderBy('fecha_reserva')
-                ->orderBy('hora')
-                ->get();
-
-            if ($reservasActivas->isEmpty()) {
-                return [];
-            }
-
-            $reservasFinalizadas = [];
-
-            // 🔧 FIX: Finalizar TODAS las reservas activas del espacio
-            // Ya que el espacio se está liberando manualmente, todas las reservas activas deben finalizarse
-            foreach ($reservasActivas as $reserva) {
-                try {
-                    $fechaReserva = $reserva->fecha_reserva instanceof Carbon
-                        ? $reserva->fecha_reserva->format('Y-m-d')
-                        : Carbon::parse($reserva->fecha_reserva)->format('Y-m-d');
-
-                    // Diferenciar el motivo según si la reserva es de hoy o futura
-                    if ($fechaReserva === $fechaActual) {
-                        // Reserva de hoy
-                        $horaInicioReserva = $this->convertirHoraAMinutos($reserva->hora);
-                        $horaActualEnMinutos = $this->convertirHoraAMinutos($horaActual);
-
-                        if ($horaActualEnMinutos >= $horaInicioReserva) {
-                            $motivo = 'FINALIZADA: El espacio fue liberado manualmente durante la clase';
-                        } else {
-                            $motivo = 'FINALIZADA: El espacio fue liberado manualmente (reserva futura no ejecutada)';
-                        }
-                    } else {
-                        // Reserva futura
-                        $motivo = 'FINALIZADA: El espacio fue liberado manualmente (reserva futura cancelada)';
-                    }
-
-                    $reserva->estado = 'finalizada';
-                    $reserva->hora_salida = $horaActual;
-                    $reserva->observaciones = ($reserva->observaciones ?? '')." | {$motivo} el ".now()->format('d/m/Y H:i:s');
-                    $reserva->save();
-
-                    $reservasFinalizadas[] = $reserva->id_reserva;
-
-                    Log::info("✅ Reserva {$reserva->id_reserva} finalizada al liberar espacio {$codigoEspacio}");
-                } catch (\Exception $e) {
-                    Log::error("❌ Error al finalizar reserva {$reserva->id_reserva}: ".$e->getMessage());
-                }
-            }
-
-            return $reservasFinalizadas;
-        } catch (\Exception $e) {
-            Log::error('❌ Error al finalizar reservas activas: '.$e->getMessage());
-
-            return [];
-        }
-    }
-
-    /**
-     * Procesar información de módulos y horarios para mostrar en frontend.
-     */
-    private function procesarModulosYHorarios($reserva)
-    {
-        // Mapeo de módulos a horarios
-        $horariosModulos = [
-            1 => ['inicio' => '08:10', 'fin' => '09:00'],
-            2 => ['inicio' => '09:10', 'fin' => '10:00'],
-            3 => ['inicio' => '10:10', 'fin' => '11:00'],
-            4 => ['inicio' => '11:10', 'fin' => '12:00'],
-            5 => ['inicio' => '12:10', 'fin' => '13:00'],
-            6 => ['inicio' => '13:10', 'fin' => '14:00'],
-            7 => ['inicio' => '14:10', 'fin' => '15:00'],
-            8 => ['inicio' => '15:10', 'fin' => '16:00'],
-            9 => ['inicio' => '16:10', 'fin' => '17:00'],
-            10 => ['inicio' => '17:10', 'fin' => '18:00'],
-            11 => ['inicio' => '18:10', 'fin' => '19:00'],
-            12 => ['inicio' => '19:10', 'fin' => '20:00'],
-            13 => ['inicio' => '20:10', 'fin' => '21:00'],
-            14 => ['inicio' => '21:10', 'fin' => '22:00'],
-            15 => ['inicio' => '22:10', 'fin' => '23:00'],
-        ];
-
-        $moduloInicio = null;
-        $moduloFin = null;
-        $cantidadModulos = 1;
-
-        // Intentar extraer de observaciones primero
-        if ($reserva->observaciones && preg_match('/Módulos: (\d+)-(\d+)/', $reserva->observaciones, $matches)) {
-            $moduloInicio = (int) $matches[1];
-            $moduloFin = (int) $matches[2];
-            $cantidadModulos = $moduloFin - $moduloInicio + 1;
-        } elseif ($reserva->modulos && preg_match('/(\d+)\s*-\s*(\d+)/', $reserva->modulos, $matches)) {
-            // Si modulos tiene formato "X - Y"
-            $moduloInicio = (int) $matches[1];
-            $moduloFin = (int) $matches[2];
-            $cantidadModulos = $moduloFin - $moduloInicio + 1;
-        } else {
-            // Determinar por hora de inicio y duración en módulos
-            $horaReserva = substr($reserva->hora, 0, 5);  // HH:MM
-            foreach ($horariosModulos as $modulo => $horario) {
-                if ($horaReserva >= $horario['inicio'] && $horaReserva <= $horario['fin']) {
-                    $moduloInicio = $modulo;
-                    $cantidadModulos = is_numeric($reserva->modulos) ? (int) $reserva->modulos : 1;
-                    $moduloFin = $moduloInicio + $cantidadModulos - 1;
-                    break;
-                }
-            }
-        }
-
-        // Construir información completa
-        if ($moduloInicio && $moduloFin && isset($horariosModulos[$moduloInicio]) && isset($horariosModulos[$moduloFin])) {
-            $horaInicio = $horariosModulos[$moduloInicio]['inicio'];
-            $horaFin = $horariosModulos[$moduloFin]['fin'];
-
-            return [
-                'modulo_inicial' => $moduloInicio,
-                'modulo_final' => $moduloFin,
-                'cantidad_modulos' => $cantidadModulos,
-                'hora_inicio' => $horaInicio,
-                'hora_fin' => $horaFin,
-                'rango_horario' => "{$horaInicio} - {$horaFin}",
-                'texto_completo' => "Módulos {$moduloInicio}-{$moduloFin} ({$horaInicio} - {$horaFin}) • {$cantidadModulos} módulo".($cantidadModulos > 1 ? 's' : ''),
-            ];
-        }
-
-        // Fallback si no se puede determinar
-        return [
-            'modulo_inicial' => null,
-            'modulo_final' => null,
-            'cantidad_modulos' => $cantidadModulos,
-            'hora_inicio' => substr($reserva->hora, 0, 5),
-            'hora_fin' => 'Desconocido',
-            'rango_horario' => substr($reserva->hora, 0, 5),
-            'texto_completo' => 'Hora: '.substr($reserva->hora, 0, 5)." • Duración: {$cantidadModulos} módulo".($cantidadModulos > 1 ? 's' : ''),
-        ];
-    }
-
-    /**
-     * Convertir hora en formato H:i:s a minutos desde medianoche
-     * Para comparaciones más fáciles de horarios.
-     */
-    private function convertirHoraAMinutos($hora)
-    {
-        $partes = explode(':', $hora);
-        $horas = (int) $partes[0];
-        $minutos = (int) $partes[1];
-
-        return ($horas * 60) + $minutos;
-    }
-
-    /**
-     * Mostrar formulario para editar una reserva.
-     */
-    public function editarReserva($id)
-    {
-        try {
-            // Buscar reserva
-            $reserva = Reserva::where('id_reserva', $id)
-                ->with(['espacio', 'profesor', 'solicitante'])
-                ->first();
-
-            if (!$reserva) {
-                return redirect()
-                    ->route('quick-actions.gestionar-reservas')
-                    ->with('error', 'Reserva no encontrada');
-            }
-
-            // Verificar que la reserva esté activa o programada
-            if ($reserva->estado !== 'activa' && $reserva->estado !== 'programada') {
-                return redirect()
-                    ->route('quick-actions.gestionar-reservas')
-                    ->with('error', 'Solo se pueden editar reservas activas o programadas');
-            }
-
-            // Obtener espacios disponibles (usando id_espacio como identificador)
-            $espacios = Espacio::select('id_espacio', 'nombre_espacio')
-                ->orderBy('id_espacio')
-                ->get();
-
-            return view('quick_actions.editar-reserva', compact('reserva', 'espacios'));
-        } catch (\Exception $e) {
-            Log::error('Error al cargar formulario de edición de reserva: '.$e->getMessage());
-
-            return redirect()
-                ->route('quick-actions.gestionar-reservas')
-                ->with('error', 'Error al cargar la reserva: '.$e->getMessage());
-        }
-    }
-
-    /**
-     * Actualizar una reserva existente.
-     */
-    public function actualizarReserva(Request $request, $id)
-    {
-        try {
-            // Validación - usar id_espacio en lugar de codigo_espacio
             $request->validate([
                 'id_espacio' => 'required|string',
                 'fecha' => 'required|date',
                 'hora' => 'required',
                 'modulos' => 'required|integer|min:1',
-                'modulo_inicio' => 'required|integer',
-                'modulo_fin' => 'required|integer',
+                'modulo_inicio' => 'nullable|integer',
+                'modulo_fin' => 'nullable|integer',
                 'observaciones' => 'nullable|string',
+                'nuevo_run_profesor' => 'nullable|string',
             ]);
 
-            // Buscar reserva
-            $reserva = Reserva::where('id_reserva', $id)->first();
+            $resultado = $this->reservaService->actualizarReserva((string) $id, $request->all(), $request->user());
 
-            if (!$reserva) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Reserva no encontrada',
-                ], 404);
-            }
-
-            // Verificar que esté activa o programada
-            if ($reserva->estado !== 'activa' && $reserva->estado !== 'programada') {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Solo se pueden editar reservas activas o programadas',
-                ], 400);
-            }
-
-            // Obtener el espacio usando id_espacio
-            $espacio = Espacio::where('id_espacio', $request->id_espacio)->first();
-
-            if (!$espacio) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'Espacio no encontrado',
-                ], 404);
-            }
-
-            // Verificar conflictos de disponibilidad (excluyendo esta misma reserva)
-            $conflicto = Reserva::where('id_espacio', $request->id_espacio)
-                ->where('fecha_reserva', $request->fecha)
-                ->where('id_reserva', '!=', $id)
-                ->whereIn('estado', ['activa', 'programada'])
-                ->where(function ($q) use ($request) {
-                    $q
-                        ->where('modulo_inicio', '<=', $request->modulo_fin)
-                        ->where('modulo_fin', '>=', $request->modulo_inicio);
-                })
-                ->exists();
-
-            if ($conflicto) {
-                return response()->json([
-                    'success' => false,
-                    'mensaje' => 'El espacio ya está reservado para el horario seleccionado',
-                ], 400);
-            }
-
-            // Actualizar datos
-            $reserva->id_espacio = $espacio->id_espacio;
-            $reserva->fecha_reserva = $request->fecha;
-            $reserva->hora = $request->hora;
-            $reserva->modulos = $request->modulos;
-            $reserva->modulo_inicio = $request->modulo_inicio;
-            $reserva->modulo_fin = $request->modulo_fin;
-            $reserva->observaciones = $request->observaciones;
-
-            // Marcar como editada (se usa updated_at automáticamente por Laravel)
-            $reserva->touch();  // Esto actualiza el timestamp updated_at
-
-            $reserva->save();
-
-            // [NUEVO] Limpiar el caché de estados
-            $this->limpiarCachéEstados();
-
-            return response()->json([
-                'success' => true,
-                'mensaje' => 'Reserva actualizada correctamente',
-                'reserva' => [
-                    'id' => $reserva->id_reserva,
-                    'espacio' => $espacio->id_espacio,
-                    'fecha' => $reserva->fecha_reserva,
-                    'hora' => $reserva->hora,
-                    'modulos' => $reserva->modulos,
-                ],
-            ]);
+            return response()->json($resultado, $resultado['status'] ?? 200);
         } catch (\Illuminate\Validation\ValidationException $e) {
             return response()->json([
                 'success' => false,
-                'mensaje' => 'Datos inválidos: '.collect($e->errors())->flatten()->implode(', '),
+                'mensaje' => 'Datos inválidos: ' . collect($e->errors())->flatten()->implode(', '),
             ], 422);
         } catch (\Exception $e) {
-            Log::error('❌ Error al actualizar reserva: '.$e->getMessage());
+            Log::error('❌ Error al actualizar reserva: ' . $e->getMessage());
 
             return response()->json([
                 'success' => false,
-                'mensaje' => 'Error interno del servidor: '.$e->getMessage(),
+                'mensaje' => 'Error interno del servidor: ' . $e->getMessage(),
             ], 500);
         }
     }
 
     /**
-     * Limpiar el caché de estados de espacios para un tenant.
+     * Obtener reservas de salas de estudio en JSON con datos enriquecidos.
      */
-    private function limpiarCachéEstados()
+    public function getReservasSalasEstudio(Request $request): JsonResponse
     {
         try {
-            $tenantId = Tenant::current()?->id;
-            if ($tenantId) {
-                Cache::forget("estados_espacios_{$tenantId}");
-                Log::info("Caché de estados de espacios limpiado para tenant: {$tenantId}");
-            }
+            $resultado = $this->salaEstudioService->getReservas($request->all());
+
+            return response()->json(array_merge(['success' => true], $resultado));
         } catch (\Exception $e) {
-            Log::error('Error al limpiar caché de estados: '.$e->getMessage());
+            Log::error('Error en getReservasSalasEstudio: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'reservas' => [],
+            ], 500);
+        }
+    }
+
+    /**
+     * Procesar escaneo de carnet para salas de estudio.
+     */
+    public function procesarEscaneoSalaEstudio(ProcesarEscaneoSalaRequest $request): JsonResponse
+    {
+        try {
+            $resultado = $this->salaEstudioService->procesarEscaneo($request->validated());
+
+            return response()->json($resultado, $resultado['status'] ?? 200);
+        } catch (\Exception $e) {
+            Log::error('Error en procesarEscaneoSalaEstudio: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al procesar escaneo: ' . $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
+     * Verificar en segundo plano reservas activas de salas de estudio para notificaciones.
+     */
+    public function verificarNotificacionesSalasEstudio(): JsonResponse
+    {
+        try {
+            $resultado = $this->salaEstudioService->verificarNotificaciones();
+
+            return response()->json(array_merge(['success' => true], $resultado));
+        } catch (\Exception $e) {
+            Log::error('Error en verificarNotificacionesSalasEstudio: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => $e->getMessage(),
+            ], 500);
         }
     }
 }

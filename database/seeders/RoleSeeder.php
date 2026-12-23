@@ -15,9 +15,12 @@ class RoleSeeder extends Seeder
     {
         $roleAdmin = Role::firstOrCreate(['name' => 'Administrador']);
         $roleSupervisor = Role::firstOrCreate(['name' => 'Supervisor']);
+        $roleDirector = Role::firstOrCreate(['name' => 'Director']);
         $roleUsuario = Role::firstOrCreate(['name' => 'Usuario']);
         $roleProfesor = Role::firstOrCreate(['name' => 'Profesor']);
         $roleControlDocente = Role::firstOrCreate(['name' => 'Control Docente']);
+        $roleSoporte = Role::firstOrCreate(['name' => 'Soporte']);
+        $roleEstudiantePractica = Role::firstOrCreate(['name' => 'Estudiante en Práctica']);
 
         $permission1 = Permission::firstOrCreate(['name' => 'dashboard']);
         $permission2 = Permission::firstOrCreate(['name' => 'mantenedor de roles']);
@@ -47,6 +50,8 @@ class RoleSeeder extends Seeder
         $permission26 = Permission::firstOrCreate(['name' => 'gestionar licencias profesores']);
         $permission27 = Permission::firstOrCreate(['name' => 'gestionar recuperacion clases']);
         $permission28 = Permission::firstOrCreate(['name' => 'mantenedor de feriados']);
+        $permission29 = Permission::firstOrCreate(['name' => 'manejo de incidencias']);
+        $permissionSoporte = Permission::firstOrCreate(['name' => 'gestionar tickets de soporte']);
 
         $roleAdmin->syncPermissions([
             $permission1, $permission2, $permission3, $permission4, $permission5,
@@ -54,12 +59,16 @@ class RoleSeeder extends Seeder
             $permission11, $permission12, $permission13, $permission14, $permission15,
             $permission16, $permission17, $permission18, $permission19, $permission20,
             $permission21, $permission22, $permission23, $permission24, $permission25,
-            $permission26, $permission27, $permission28,
+            $permission26, $permission27, $permission28, $permission29,
         ]);
 
         $roleSupervisor->syncPermissions([
             $permission1, $permission14, $permission15, $permission16, $permission17,
             $permission18, $permission22, $permission23, $permission25,
+        ]);
+
+        $roleDirector->syncPermissions([
+            $permission1, $permission15, $permission18, $permission22,
         ]);
 
         $roleUsuario->syncPermissions([
@@ -73,6 +82,21 @@ class RoleSeeder extends Seeder
         // Control Docente: puede ver mapas y registrar reservas (vista de espacios)
         $roleControlDocente->syncPermissions([
             $permission10, $permission12, $permission15, $permission22,
+        ]);
+
+
+        $roleSoporte->syncPermissions([$permissionSoporte]);
+
+        // Estudiante en Práctica: acceso a dashboard, monitoreo, horarios, tablero y reportes
+        $roleEstudiantePractica->syncPermissions([
+            $permission1,  // dashboard
+            $permission14, // reportes (lista de clases registradas y no registradas)
+            $permission15, // monitoreo de espacios
+            $permission16, // horarios por espacios
+            $permission17, // horarios profesores
+            $permission18, // tablero academico
+            $permission22, // visor de mapas
+            $permission23, // visor de usuarios
         ]);
     }
 }

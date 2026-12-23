@@ -1,16 +1,17 @@
+<div data-aulasync-root style="display: contents;">
 <div class="relative" x-data="{ open: @entangle('mostrarDropdown') }">
     <!-- Notification Bell Button -->
     <button 
         @click="open = !open"
         type="button" 
-        class="relative p-2 text-white rounded-md hover:bg-cloud-blue-600 dark:hover:bg-dark-eval-2 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-cloud-blue-500 transition-colors duration-200"
+        class="relative p-2 text-white rounded-xl hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/60 transition-colors duration-150"
         title="Notificaciones">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
         </svg>
         
         @if($contadorNoLeidas > 0)
-            <span class="absolute top-0 right-0 inline-flex items-center justify-center px-2 py-1 text-xs font-bold leading-none text-white transform translate-x-1/2 -translate-y-1/2 bg-red-600 rounded-full">
+            <span class="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[11px] font-bold leading-none text-[#D12420] bg-white border-2 border-[#D12420] rounded-full shadow-xs">
                 {{ $contadorNoLeidas > 99 ? '99+' : $contadorNoLeidas }}
             </span>
         @endif
@@ -87,7 +88,7 @@
                         </div>
                         @if(!$notificacion->leida)
                             <div class="ml-2">
-                                <span class="inline-block w-2 h-2 bg-blue-600 rounded-full"></span>
+                                <span class="inline-block w-2 h-2 bg-[#D2091E] rounded-full"></span>
                             </div>
                         @endif
                     </div>
@@ -95,7 +96,7 @@
             @empty
                 <div class="px-4 py-8 text-center">
                     <svg class="w-12 h-12 mx-auto text-gray-400 dark:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path>
                     </svg>
                     <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
                         No tienes notificaciones
@@ -104,16 +105,14 @@
             @endforelse
         </div>
 
-        @if($notificaciones->count() > 0)
-            <!-- Footer -->
-            <div class="px-4 py-2 border-t border-gray-200 dark:border-gray-700">
-                <a 
-                    href="{{ route('recuperacion-clases.index') }}"
-                    class="block text-sm text-center text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300">
-                    Ver todas las recuperaciones
-                </a>
-            </div>
-        @endif
+        <!-- Footer -->
+        <div class="px-4 py-2 border-t border-gray-200 dark:border-gray-700">
+            <a 
+                href="{{ route('notificaciones.index') }}"
+                class="block text-sm font-semibold text-center text-[#D2091E] hover:underline">
+                Ver Centro de Notificaciones
+            </a>
+        </div>
     </div>
 </div>
 
@@ -123,3 +122,4 @@
         @this.call('cargarNotificaciones');
     }, 120000);
 </script>
+</div>

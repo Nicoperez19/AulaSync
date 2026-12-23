@@ -121,8 +121,8 @@
     <div class="email-container">
         <!-- Header -->
         <div class="email-header">
-            <div class="logo">SIA | Sistema de Informaci髇 de Aulas</div>
-            <div style="color: #6b7280; font-size: 14px;">Sistema de Gesti贸n Acad茅mica</div>
+            <div class="logo">SIA (Sistema de Informaci贸n de Aulas)</div>
+            <div style="color: #6b7280; font-size: 14px;">Sistema de Gesti脙鲁n Acad脙漏mica</div>
         </div>
 
         <!-- Saludo -->
@@ -140,13 +140,13 @@
         <!-- Footer -->
         <div class="email-footer">
             <p style="margin: 5px 0;">
-                <strong>SIA | Sistema de Informaci髇 de Aulas</strong> - Sistema de Gesti贸n Acad茅mica
+                <strong>SIA (Sistema de Informaci贸n de Aulas)</strong> - Sistema de Gesti脙鲁n Acad脙漏mica
             </p>
             <p style="margin: 5px 0; color: #9ca3af; font-size: 12px;">
-                Este es un correo autom谩tico, por favor no responder directamente a este mensaje.
+                Este es un correo autom脙隆tico, por favor no responder directamente a este mensaje.
             </p>
             <p style="margin: 10px 0; color: #9ca3af; font-size: 11px;">
-                漏 {{ date('Y') }} SIA | Sistema de Informaci髇 de Aulas. Todos los derechos reservados.
+                脗漏 {{ date('Y') }} SIA (Sistema de Informaci贸n de Aulas). Todos los derechos reservados.
             </p>
         </div>
     </div>

@@ -5,7 +5,7 @@
         <div class="relative flex items-center justify-between p-4 bg-green-600 text-white">
             <h2 class="text-lg font-bold">Editar Estados de Espacios</h2>
             <button onclick="cerrarModalEditarEspacios()" class="text-white hover:text-gray-200">
-                <x-heroicon-s-x class="w-5 h-5" />
+                <x-heroicon-s-x-mark class="w-5 h-5" />
             </button>
         </div>
 

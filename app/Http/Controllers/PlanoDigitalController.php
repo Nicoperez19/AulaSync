@@ -6,7 +6,6 @@ use App\Helpers\SemesterHelper;
 use App\Mail\ConfirmacionDevolucion;
 use App\Mail\ConfirmacionReserva;
 use App\Models\Asistencia;
-use App\Models\Bloque;
 use App\Models\Espacio;
 use App\Models\Mapa;
 use App\Models\Modulo;
@@ -19,6 +18,7 @@ use App\Models\Reserva;
 use App\Models\Sede;
 use App\Models\Solicitante;
 use App\Models\Tenant;
+use App\Helpers\ModulosHelper;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
@@ -34,26 +34,33 @@ class PlanoDigitalController extends Controller
 
     public function index()
     {
-        $sedes = Sede::with([
-            'universidad',
-            'facultades.pisos.mapas' => function ($query) {
-                // Solo cargar mapas con ruta válida
-                $query
-                    ->where('ruta_mapa', '!=', '0')
-                    ->whereNotNull('ruta_mapa')
-                    ->where('ruta_mapa', '!=', '');
-            }
-        ])->get();
+        $sedes = Sede::with(['universidad', 'facultades'])->get();
+        $mapasDisponibles = 0;
 
-        // Verificar si hay mapas disponibles con rutas válidas
-        $mapasDisponibles = Mapa::withoutGlobalScopes()
-            ->where('ruta_mapa', '!=', '0')
-            ->whereNotNull('ruta_mapa')
-            ->where('ruta_mapa', '!=', '')
-            ->count();
+        foreach ($sedes as $sede) {
+            $tenant = Tenant::where('sede_id', $sede->id_sede)->orWhere('domain', strtolower($sede->id_sede))->first();
+            if ($tenant) {
+                $tenant->makeCurrent();
+                $pisos = Piso::with([
+                    'mapas' => function ($query) {
+                        $query->where('ruta_mapa', '!=', '0')
+                              ->whereNotNull('ruta_mapa')
+                              ->where('ruta_mapa', '!=', '');
+                    }
+                ])->get();
+
+                foreach ($sede->facultades as $facultad) {
+                    $facultad->setRelation('pisos', $pisos->where('id_facultad', $facultad->id_facultad)->values());
+                }
+
+                $mapasTenant = $pisos->flatMap->mapas->count();
+                $mapasDisponibles += $mapasTenant;
+            }
+        }
+
         $tieneMapas = $mapasDisponibles > 0;
 
-        return view('layouts.plano_digital.index', compact('sedes', 'tieneMapas', 'mapasDisponibles'));
+        return view('plano-digital.index', compact('sedes', 'tieneMapas', 'mapasDisponibles'));
     }
 
     public function show($id)
@@ -80,17 +87,19 @@ class PlanoDigitalController extends Controller
             $bloques = $this->prepararBloques($mapa, $estadoActual);
 
             // Obtener todos los pisos de la misma facultad con sus mapas
-            $pisos = Piso::with([
+            $idFacultad = $mapa->piso ? $mapa->piso->id_facultad : null;
+            $pisosQuery = Piso::with([
                 'mapas' => function ($query) {
                     $query
                         ->where('ruta_mapa', '!=', '0')
                         ->whereNotNull('ruta_mapa')
                         ->where('ruta_mapa', '!=', '');
                 }
-            ])
-                ->where('id_facultad', $mapa->piso->id_facultad)
-                ->orderBy('numero_piso')
-                ->get();
+            ]);
+            if ($idFacultad) {
+                $pisosQuery->where('id_facultad', $idFacultad);
+            }
+            $pisos = $pisosQuery->orderBy('numero_piso')->get();
 
             // Formatear los pisos con sus mapas
             $pisosFormateados = $pisos->map(function ($piso) {
@@ -103,11 +112,20 @@ class PlanoDigitalController extends Controller
                 ];
             });
 
-            return view('layouts.plano_digital.show', [
+            $diaActualNormalizado = ModulosHelper::normalizarDia(Carbon::now()->locale('es')->isoFormat('dddd'));
+            $horaActual = Carbon::now()->format('H:i:s');
+            $moduloActualNumero = ModulosHelper::obtenerModuloActual($horaActual, $diaActualNormalizado);
+            $codigoDia = $this->obtenerCodigoDia($diaActualNormalizado);
+
+            $clasesModuloActual = $this->obtenerClasesModuloActual($moduloActualNumero, $codigoDia);
+
+            return view('plano-digital.show', [
                 'mapa' => $mapa,
                 'bloques' => $bloques,
                 'pisos' => $pisosFormateados,
-                'horariosModulos' => $this->obtenerMapaHorariosModulos()
+                'horariosModulos' => ModulosHelper::getHorariosModulos()[$diaActualNormalizado] ?? [],
+                'clasesModuloActual' => $clasesModuloActual,
+                'moduloActualNumero' => $moduloActualNumero,
             ]);
         } catch (\Exception $e) {
             if (request()->wantsJson()) {
@@ -124,22 +142,115 @@ class PlanoDigitalController extends Controller
     public function bloques($id)
     {
         try {
+            $this->establecerContextoTenant();
             $mapa = $this->obtenerMapa($id);
             $estadoActual = $this->obtenerEstadoActual(Carbon::now());
             $bloques = $this->prepararBloques($mapa, $estadoActual);
+            $clasesModuloActual = $this->obtenerClasesModuloActual();
 
-            return response()->json(['bloques' => $bloques]);
+            return response()->json([
+                'bloques' => $bloques,
+                'clasesModuloActual' => $clasesModuloActual,
+            ]);
         } catch (\Exception $e) {
-            return response()->json(['error' => 'Error al obtener los bloques'], 500);
+            return response()->json(['error' => 'Error al obtener los bloques: ' . $e->getMessage()], 500);
+        }
+    }
+
+    private function obtenerClasesModuloActual(?int $moduloActualNumero = null, ?string $codigoDia = null): array
+    {
+        try {
+            if ($moduloActualNumero === null || $codigoDia === null) {
+                $diaActualNormalizado = ModulosHelper::normalizarDia(Carbon::now()->locale('es')->isoFormat('dddd'));
+                $horaActual = Carbon::now()->format('H:i:s');
+                $moduloActualNumero = ModulosHelper::obtenerModuloActual($horaActual, $diaActualNormalizado);
+                $codigoDia = $this->obtenerCodigoDia($diaActualNormalizado);
+            }
+
+            if (!$moduloActualNumero || !$codigoDia) {
+                return [];
+            }
+
+            $idModuloActual = $codigoDia . '.' . $moduloActualNumero;
+            $periodoActual = SemesterHelper::getCurrentPeriod();
+
+            $planificaciones = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodoActual)
+                ? Planificacion_Asignatura::with(['horario.profesor', 'espacio', 'modulo', 'asignatura'])
+                    ->where('id_modulo', $idModuloActual)
+                    ->whereHas('horario', function ($query) use ($periodoActual) {
+                        $query->where('periodo', $periodoActual);
+                    })
+                    ->get()
+                    ->toBase()
+                    ->map(function ($planificacion) {
+                        $codigo = $planificacion->modulo?->id_modulo ? explode('.', $planificacion->modulo->id_modulo)[1] ?? '—' : '—';
+                        $nombreDocente = $planificacion->horario?->profesor?->name ?? 'Docente no asignado';
+                        return [
+                            'codigo' => strtoupper($codigo),
+                            'docente' => trim(mb_convert_case($nombreDocente, MB_CASE_TITLE, 'UTF-8')),
+                            'asignatura' => trim($planificacion->asignatura?->nombre_asignatura ?? 'Sin asignatura'),
+                            'id_espacio' => trim($planificacion->espacio?->id_espacio ?? $planificacion->id_espacio ?? '—'),
+                            'sala' => trim($planificacion->espacio?->nombre_espacio ?? $planificacion->espacio?->codigo_espacio ?? 'Sala no asignada'),
+                        ];
+                    })
+                : collect();
+
+            $profesoresColaboradores = PlanificacionProfesorColaborador::with(['profesorColaborador.profesor', 'profesorColaborador.asignatura', 'espacio', 'modulo'])
+                ->where('id_modulo', $idModuloActual)
+                ->whereHas('profesorColaborador', function ($query) {
+                    $query->activosYVigentes();
+                })
+                ->get()
+                ->toBase()
+                ->map(function ($planificacion) {
+                    $codigo = $planificacion->modulo?->id_modulo ? explode('.', $planificacion->modulo->id_modulo)[1] ?? '—' : '—';
+                    $nombreDocente = $planificacion->profesorColaborador?->profesor?->name ?? 'Docente no asignado';
+                    return [
+                        'codigo' => strtoupper($codigo),
+                        'docente' => trim(mb_convert_case($nombreDocente, MB_CASE_TITLE, 'UTF-8')),
+                        'asignatura' => trim($planificacion->profesorColaborador?->nombre_asignatura ?? $planificacion->profesorColaborador?->asignatura?->nombre_asignatura ?? 'Sin asignatura'),
+                        'id_espacio' => trim($planificacion->espacio?->id_espacio ?? $planificacion->id_espacio ?? '—'),
+                        'sala' => trim($planificacion->espacio?->nombre_espacio ?? $planificacion->espacio?->codigo_espacio ?? 'Sala no asignada'),
+                    ];
+                });
+
+            return $planificaciones->concat($profesoresColaboradores)
+                ->sortBy(fn ($clase) => [$clase['id_espacio'] ?? 'zz', $clase['docente'] ?? 'zz'])
+                ->values()
+                ->all();
+        } catch (\Throwable $e) {
+            \Log::error('Error en obtenerClasesModuloActual: ' . $e->getMessage());
+            return [];
         }
     }
 
     private function obtenerMapa($id)
     {
-        return Mapa::withoutGlobalScopes()
+        $mapa = Mapa::withoutGlobalScopes()
             ->with(['bloques.espacio', 'piso.facultad.sede.universidad'])
             ->where('id_mapa', $id)
-            ->firstOrFail();
+            ->first();
+
+        if ($mapa) {
+            return $mapa;
+        }
+
+        // Si no se encuentra en la conexión actual, buscar en todos los tenants
+        foreach (Tenant::all() as $t) {
+            $t->makeCurrent();
+            $mapa = Mapa::withoutGlobalScopes()
+                ->with(['bloques.espacio', 'piso.facultad.sede.universidad'])
+                ->where('id_mapa', $id)
+                ->first();
+            if ($mapa) {
+                if (request()->hasSession()) {
+                    session(['tenant_id' => $t->id]);
+                }
+                return $mapa;
+            }
+        }
+
+        abort(404, "Mapa no encontrado: {$id}");
     }
 
     private function obtenerEstadoActual(Carbon $horaActual)
@@ -158,13 +269,14 @@ class PlanoDigitalController extends Controller
 
     private function obtenerCodigoDia(string $diaActual): ?string
     {
-        return match ($diaActual) {
+        $diaLimpio = ModulosHelper::normalizarDia($diaActual);
+        return match ($diaLimpio) {
             'lunes' => 'LU',
             'martes' => 'MA',
-            'miércoles' => 'MI',
+            'miercoles' => 'MI',
             'jueves' => 'JU',
             'viernes' => 'VI',
-            'sábado' => 'SA',
+            'sabado' => 'SA',
             default => null
         };
     }
@@ -193,30 +305,49 @@ class PlanoDigitalController extends Controller
 
         $reservasFinalizadasAnticipadamente = Reserva::where('fecha_reserva', $fechaActual)
             ->where('estado', 'finalizada')
-            ->where('clase_finalizada_anticipadamente', true)
+            ->where(function ($q) use ($horaActualStr) {
+                $q->where('clase_finalizada_anticipadamente', true)
+                  ->orWhere(function ($q2) use ($horaActualStr) {
+                      $q2->whereNotNull('hora_salida')
+                         ->where('hora_salida', '<=', $horaActualStr);
+                  });
+            })
             ->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'))
             ->get();
 
-        return $mapa->bloques->map(function ($bloque) use ($planificacionesActivas, $planificacionesProximas, $reservasProximas, $reservasFinalizadasAnticipadamente, $mapa, $horaActualStr, $fechaActual, $moduloActual) {
+        $espacioIds = $mapa->bloques->pluck('id_espacio')->filter()->unique()->values();
+
+        // [OPTIMIZACIÓN DE RENDIMIENTO] Pre-cargar todas las reservas y clases en UNA sola consulta
+        // eliminando el problema N+1 que ralentizaba la actualización del plano digital
+        $reservasActivasMap = Reserva::with(['profesor', 'asignatura.carrera', 'solicitante'])
+            ->whereIn('id_espacio', $espacioIds)
+            ->where('fecha_reserva', $fechaActual)
+            ->whereIn('estado', ['activa', 'programada'])
+            ->get()
+            ->groupBy('id_espacio');
+
+        $clasesNoRealizadasMap = ClaseNoRealizada::with('modulo')
+            ->whereIn('id_espacio', $espacioIds)
+            ->where('fecha_clase', $fechaActual)
+            ->where('estado', 'no_realizada')
+            ->get()
+            ->groupBy('id_espacio');
+
+        return $mapa->bloques->map(function ($bloque) use (
+            $planificacionesActivas, $planificacionesProximas, $reservasProximas,
+            $reservasFinalizadasAnticipadamente, $reservasActivasMap, $clasesNoRealizadasMap,
+            $mapa, $horaActualStr, $fechaActual, $moduloActual
+        ) {
             $idEspacio = $bloque->id_espacio;
             $espacio = $bloque->espacio;
 
-            // Verificar si hay una reserva activa en este espacio
-            // Obtener la reserva completa con relaciones para mostrar la información correcta
-            $reservaActiva = Reserva::with(['profesor', 'asignatura.carrera', 'solicitante'])
-                ->where('id_espacio', $idEspacio)
-                ->where('estado', 'activa')
-                ->where('fecha_reserva', $fechaActual)
-                ->first();
-
-            // Verificar si hay una reserva PROGRAMADA (creada con antelación, aún no activada)
+            // Obtener reservas pre-cargadas en memoria sin consultar la BD
+            $reservasDelEspacio = $reservasActivasMap->get($idEspacio, collect());
+            $reservaActiva = $reservasDelEspacio->firstWhere('estado', 'activa');
             $reservaProgramada = null;
+
             if (!$reservaActiva) {
-                $reservaProgramada = Reserva::with(['profesor', 'asignatura.carrera', 'solicitante'])
-                    ->where('id_espacio', $idEspacio)
-                    ->where('estado', 'programada')
-                    ->where('fecha_reserva', $fechaActual)
-                    ->first();
+                $reservaProgramada = $reservasDelEspacio->firstWhere('estado', 'programada');
 
                 // Solo considerar la reserva programada si el módulo actual está dentro de su rango
                 if ($reservaProgramada && $moduloActual) {
@@ -231,17 +362,16 @@ class PlanoDigitalController extends Controller
                 }
             }
 
-            // Verificar si hay una clase no realizada en la tabla clases_no_realizadas para hoy
-            $clasesNoRealizadasHoy = ClaseNoRealizada::with('modulo')
-                ->where('id_espacio', $idEspacio)
-                ->where('fecha_clase', $fechaActual)
-                ->get();
-
-            // Verificar si hay alguna clase no realizada cuyo módulo AÚN NO HA TERMINADO
+            // Obtener clases no realizadas pre-cargadas en memoria
+            $clasesNoRealizadasHoy = $clasesNoRealizadasMap->get($idEspacio, collect());
+            $reservasFinalizadasEspacio = $reservasFinalizadasAnticipadamente->where('id_espacio', $idEspacio);
             $claseSinAsistentesActiva = false;
             foreach ($clasesNoRealizadasHoy as $clase) {
-                if ($clase->modulo && $clase->modulo->hora_termino > $horaActualStr) {
-                    // El módulo aún no ha terminado, mostrar como no realizada
+                if (
+                    $clase->modulo
+                    && $clase->modulo->hora_termino > $horaActualStr
+                    && !$this->claseNoRealizadaFueFinalizada($clase, $reservasFinalizadasEspacio)
+                ) {
                     $claseSinAsistentesActiva = true;
                     break;
                 }
@@ -278,19 +408,37 @@ class PlanoDigitalController extends Controller
                 $planificacionProxima = $planificacionesProximas->firstWhere('id_espacio', $idEspacio);
                 $reservaProxima = $reservasProximas->firstWhere('id_espacio', $idEspacio);
 
-                // Filtrar planificaciones si la clase fue finalizada anticipadamente
+                // Filtrar planificaciones si la clase de ESTE módulo fue finalizada anticipadamente o el profesor ya registró salida
+                $coincideReservaConPlan = function ($r, $plan) {
+                    $numModPlan = ModulosHelper::getNumeroModulo($plan->id_modulo ?? null);
+                    if ($numModPlan !== null && $r->modulo_inicio !== null && $r->modulo_fin !== null) {
+                        if ($numModPlan < (int) $r->modulo_inicio || $numModPlan > (int) $r->modulo_fin) {
+                            return false;
+                        }
+                    } elseif ($plan->modulo && $r->hora_salida && $r->hora_salida <= $plan->modulo->hora_inicio) {
+                        return false;
+                    }
+
+                    if ($r->id_asignatura && !empty($plan->id_asignatura) && $r->id_asignatura == $plan->id_asignatura) {
+                        return true;
+                    }
+                    $runDocente = $plan->horario?->run_profesor ?? $plan->asignatura?->run_profesor ?? $plan->profesorColaborador?->run_profesor_colaborador ?? null;
+                    if ($runDocente && $r->run_profesor && $this->normalizeRun($runDocente) === $this->normalizeRun($r->run_profesor)) {
+                        return true;
+                    }
+                    return false;
+                };
+
                 if ($planificacionActiva) {
                     $claseFinalizada = $reservasFinalizadasAnticipadamente->where('id_espacio', $idEspacio)
-                        ->where('id_asignatura', $planificacionActiva->id_asignatura)
-                        ->first();
+                        ->first(fn ($r) => $coincideReservaConPlan($r, $planificacionActiva));
                     if ($claseFinalizada) {
                         $planificacionActiva = null;
                     }
                 }
                 if ($planificacionProxima) {
                     $claseFinalizada = $reservasFinalizadasAnticipadamente->where('id_espacio', $idEspacio)
-                        ->where('id_asignatura', $planificacionProxima->id_asignatura)
-                        ->first();
+                        ->first(fn ($r) => $coincideReservaConPlan($r, $planificacionProxima));
                     if ($claseFinalizada) {
                         $planificacionProxima = null;
                     }
@@ -354,20 +502,15 @@ class PlanoDigitalController extends Controller
 
     private function obtenerModuloActual(array $estadoActual): ?Modulo
     {
-        $modulo = Modulo::where('dia', $estadoActual['dia'])
-            ->where('hora_inicio', '<=', $estadoActual['hora'])
-            ->where('hora_termino', '>=', $estadoActual['hora'])
-            ->first();
+        $diaLimpio = ModulosHelper::normalizarDia($estadoActual['dia']);
+        $moduloNumero = ModulosHelper::obtenerModuloActual($estadoActual['hora'], $diaLimpio);
 
-        // Si no hay módulo en curso (fuera de horario), asumir módulo 1 del día
-        if (!$modulo) {
-            $codigoDia = $this->obtenerCodigoDia($estadoActual['dia']);
-            if ($codigoDia) {
-                $modulo = Modulo::where('id_modulo', $codigoDia . '.1')->first();
-            }
+        $codigoDia = $this->obtenerCodigoDia($estadoActual['dia']);
+        if ($codigoDia && $moduloNumero) {
+            return Modulo::where('id_modulo', $codigoDia . '.' . $moduloNumero)->first();
         }
 
-        return $modulo;
+        return null;
     }
 
     private function obtenerPlanificacionesActivas(Mapa $mapa, ?Modulo $moduloActual)
@@ -381,24 +524,28 @@ class PlanoDigitalController extends Controller
         // Obtener la hora actual
         $horaActual = Carbon::now()->format('H:i:s');
 
-        // Obtener planificaciones de asignaturas regulares
-        $planificacionesRegulares = Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+        // Obtener planificaciones de asignaturas regulares solo si la programación académica está vigente
+        $planificacionesRegulares = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+            ? Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+                ->where('id_modulo', $moduloActual->id_modulo)
+                ->whereHas('horario', function ($query) use ($periodo) {
+                    $query->where('periodo', $periodo);
+                })
+                ->whereHas('modulo', function ($query) use ($horaActual) {
+                    $query->where('hora_termino', '>=', $horaActual);  // Solo módulos que no han terminado
+                })
+                ->whereHas('espacio', function ($query) use ($mapa) {
+                    $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
+                })
+                ->get()
+            : collect();
 
-            ->where('id_modulo', $moduloActual->id_modulo)
-            ->whereHas('horario', function ($query) use ($periodo) {
-                $query->where('periodo', $periodo);
-            })
-            ->whereHas('modulo', function ($query) use ($horaActual) {
-                $query->where('hora_termino', '>=', $horaActual);  // Solo módulos que no han terminado
-            })
-            ->whereHas('espacio', function ($query) use ($mapa) {
-                $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
-            })
-            ->get();
-
-        // Obtener planificaciones de profesores colaboradores
+        // Obtener planificaciones de profesores colaboradores (solo vigentes en el semestre activo)
         $planificacionesTemporales = PlanificacionProfesorColaborador::with(['profesorColaborador', 'modulo', 'espacio'])
             ->where('id_modulo', $moduloActual->id_modulo)
+            ->whereHas('profesorColaborador', function ($query) {
+                $query->activosYVigentes();
+            })
             ->whereHas('modulo', function ($query) use ($horaActual) {
                 $query->where('hora_termino', '>=', $horaActual);  // Solo módulos que no han terminado
             })
@@ -407,13 +554,15 @@ class PlanoDigitalController extends Controller
             })
             ->get();
 
-        return $planificacionesRegulares->merge($planificacionesTemporales);
+        return $planificacionesRegulares->concat($planificacionesTemporales);
     }
 
     private function obtenerPlanificacionesProximas(Mapa $mapa, array $estadoActual)
     {
         $horaActual = Carbon::parse($estadoActual['hora']);
         $diaActual = $estadoActual['dia'];
+        $diaLimpio = ModulosHelper::normalizarDia($diaActual);
+        $diasPosibles = array_values(array_unique([$diaActual, $diaLimpio]));
 
         $periodo = SemesterHelper::getCurrentPeriod();
 
@@ -431,35 +580,39 @@ class PlanoDigitalController extends Controller
             $horaFinBusqueda = $horaActual->copy()->addMinutes(15)->format('H:i:s');
         }
 
-        // Obtener planificaciones regulares próximas
-        $planificacionesRegularesProximas = Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+        // Obtener planificaciones regulares próximas solo si la programación académica está vigente
+        $planificacionesRegularesProximas = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+            ? Planificacion_Asignatura::with(['horario.profesor', 'asignatura.profesor', 'modulo', 'espacio'])
+                ->whereHas('horario', function ($query) use ($periodo) {
+                    $query->where('periodo', $periodo);
+                })
+                ->whereHas('modulo', function ($query) use ($horaInicioBusqueda, $horaFinBusqueda, $diasPosibles, $esRangoEspecial) {
+                    $query->whereIn('dia', $diasPosibles);
 
-            ->whereHas('horario', function ($query) use ($periodo) {
-                $query->where('periodo', $periodo);
-            })
-            ->whereHas('modulo', function ($query) use ($horaInicioBusqueda, $horaFinBusqueda, $diaActual, $esRangoEspecial) {
-                $query->where('dia', $diaActual);
+                    if ($esRangoEspecial) {
+                        // Para el rango 05:00-05:10, buscar módulos que empiecen a las 05:10
+                        $query->where('hora_inicio', '=', '05:10:00');
+                    } else {
+                        // Para otros horarios, buscar módulos que empiecen en los próximos 15 minutos
+                        // IMPORTANTE: >= para incluir clases que comienzan AHORA también
+                        $query
+                            ->where('hora_inicio', '>=', $horaInicioBusqueda)
+                            ->where('hora_inicio', '<=', $horaFinBusqueda);
+                    }
+                })
+                ->whereHas('espacio', function ($query) use ($mapa) {
+                    $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
+                })
+                ->get()
+            : collect();
 
-                if ($esRangoEspecial) {
-                    // Para el rango 05:00-05:10, buscar módulos que empiecen a las 05:10
-                    $query->where('hora_inicio', '=', '05:10:00');
-                } else {
-                    // Para otros horarios, buscar módulos que empiecen en los próximos 15 minutos
-                    // IMPORTANTE: >= para incluir clases que comienzan AHORA también
-                    $query
-                        ->where('hora_inicio', '>=', $horaInicioBusqueda)
-                        ->where('hora_inicio', '<=', $horaFinBusqueda);
-                }
-            })
-            ->whereHas('espacio', function ($query) use ($mapa) {
-                $query->whereIn('id_espacio', $mapa->bloques->pluck('id_espacio'));
-            })
-            ->get();
-
-        // Obtener planificaciones de profesores colaboradores próximas
+        // Obtener planificaciones de profesores colaboradores próximas (solo vigentes en el semestre activo)
         $planificacionesTemporalesProximas = PlanificacionProfesorColaborador::with(['profesorColaborador', 'modulo', 'espacio'])
-            ->whereHas('modulo', function ($query) use ($horaInicioBusqueda, $horaFinBusqueda, $diaActual, $esRangoEspecial) {
-                $query->where('dia', $diaActual);
+            ->whereHas('profesorColaborador', function ($query) {
+                $query->activosYVigentes();
+            })
+            ->whereHas('modulo', function ($query) use ($horaInicioBusqueda, $horaFinBusqueda, $diasPosibles, $esRangoEspecial) {
+                $query->whereIn('dia', $diasPosibles);
 
                 if ($esRangoEspecial) {
                     // Para el rango 05:00-05:10, buscar módulos que empiecen a las 05:10
@@ -477,7 +630,7 @@ class PlanoDigitalController extends Controller
             })
             ->get();
 
-        return $planificacionesRegularesProximas->merge($planificacionesTemporalesProximas);
+        return $planificacionesRegularesProximas->concat($planificacionesTemporalesProximas);
     }
 
     private function prepararDetallesBloque($espacio, $planificacion, $reserva, $planificacionProxima): array
@@ -503,39 +656,60 @@ class PlanoDigitalController extends Controller
                 'es_reserva_activa' => true,  // Flag para identificar que viene de reserva
                 'modulos' => []  // No mostrar módulos ya que es la clase actual
             ];
-        } elseif ($planificacion && $planificacion->asignatura) {
-            // PRIORIDAD 2: Si NO hay reserva, mostrar la planificación del espacio
-            $detalles['planificacion'] = [
-                'asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin asignatura',
-                'codigo_asignatura' => $planificacion->asignatura->codigo_asignatura ?? '-',
-                'profesor' => ucwords($planificacion->horario->profesor->name ?? 'No asignado'),
-                'carrera' => $planificacion->asignatura->carrera->nombre ?? '-',
-                'es_reserva_activa' => false,
-                'modulos' => $planificacion
-                    ->asignatura
-                    ->planificaciones()
-                    ->where('id_espacio', $espacio->id_espacio)
-                    ->with('modulo')
-                    ->get()
-                    ->map(function ($plan) {
-                        return [
-                            'dia' => $plan->modulo->dia ?? 'No especificado',
-                            'hora_inicio' => $plan->modulo->hora_inicio ?? '00:00:00',
-                            'hora_termino' => $plan->modulo->hora_termino ?? '00:00:00'
-                        ];
-                    })
-                    ->toArray()
-            ];
+        } elseif ($planificacion) {
+            if ($planificacion instanceof PlanificacionProfesorColaborador) {
+                $asigColab = $planificacion->profesorColaborador?->asignatura;
+                $detalles['planificacion'] = [
+                    'asignatura' => $planificacion->profesorColaborador->nombre_asignatura ?? 'Sin asignatura',
+                    'codigo_asignatura' => $asigColab->codigo_asignatura ?? '-',
+                    'profesor' => ucwords($planificacion->profesorColaborador->profesor->name ?? 'No asignado'),
+                    'carrera' => $asigColab->carrera->nombre ?? '-',
+                    'es_reserva_activa' => false,
+                    'modulos' => [
+                        [
+                            'dia' => $planificacion->modulo->dia ?? 'No especificado',
+                            'hora_inicio' => $planificacion->modulo->hora_inicio ?? '00:00:00',
+                            'hora_termino' => $planificacion->modulo->hora_termino ?? '00:00:00'
+                        ]
+                    ]
+                ];
+            } elseif ($planificacion->asignatura) {
+                // PRIORIDAD 2: Si NO hay reserva, mostrar la planificación del espacio
+                $detalles['planificacion'] = [
+                    'asignatura' => $planificacion->asignatura->nombre_asignatura ?? 'Sin asignatura',
+                    'codigo_asignatura' => $planificacion->asignatura->codigo_asignatura ?? '-',
+                    'profesor' => ucwords($planificacion->horario?->profesor?->name ?? $planificacion->asignatura?->profesor?->name ?? 'No asignado'),
+                    'carrera' => $planificacion->asignatura?->carrera?->nombre ?? '-',
+                    'es_reserva_activa' => false,
+                    'modulos' => $planificacion->modulo ? [
+                        [
+                            'dia' => $planificacion->modulo->dia ?? 'No especificado',
+                            'hora_inicio' => $planificacion->modulo->hora_inicio ?? '00:00:00',
+                            'hora_termino' => $planificacion->modulo->hora_termino ?? '00:00:00'
+                        ]
+                    ] : []
+                ];
+            }
         }
 
-        if ($planificacionProxima && $planificacionProxima->asignatura) {
-            $detalles['planificacion_proxima'] = [
-                'asignatura' => $planificacionProxima->asignatura->nombre_asignatura ?? 'Sin asignatura',
-                'profesor' => ucwords($planificacionProxima->horario->profesor->name ?? 'No asignado'),
-                'hora_inicio' => substr($planificacionProxima->modulo->hora_inicio ?? '00:00', 0, 5),
-                'hora_termino' => substr($planificacionProxima->modulo->hora_termino ?? '00:00', 0, 5),
-                'modulo' => explode('.', $planificacionProxima->modulo->id_modulo ?? '')[1] ?? 'No especificado'
-            ];
+        if ($planificacionProxima) {
+            if ($planificacionProxima instanceof PlanificacionProfesorColaborador) {
+                $detalles['planificacion_proxima'] = [
+                    'asignatura' => $planificacionProxima->profesorColaborador?->nombre_asignatura ?? 'Sin asignatura',
+                    'profesor' => ucwords($planificacionProxima->profesorColaborador?->profesor?->name ?? 'No asignado'),
+                    'hora_inicio' => substr($planificacionProxima->modulo?->hora_inicio ?? '00:00', 0, 5),
+                    'hora_termino' => substr($planificacionProxima->modulo?->hora_termino ?? '00:00', 0, 5),
+                    'modulo' => explode('.', $planificacionProxima->modulo?->id_modulo ?? '')[1] ?? 'No especificado'
+                ];
+            } elseif ($planificacionProxima->asignatura) {
+                $detalles['planificacion_proxima'] = [
+                    'asignatura' => $planificacionProxima->asignatura->nombre_asignatura ?? 'Sin asignatura',
+                    'profesor' => ucwords($planificacionProxima->horario?->profesor?->name ?? $planificacionProxima->asignatura?->profesor?->name ?? 'No asignado'),
+                    'hora_inicio' => substr($planificacionProxima->modulo?->hora_inicio ?? '00:00', 0, 5),
+                    'hora_termino' => substr($planificacionProxima->modulo?->hora_termino ?? '00:00', 0, 5),
+                    'modulo' => explode('.', $planificacionProxima->modulo?->id_modulo ?? '')[1] ?? 'No especificado'
+                ];
+            }
         }
 
         if ($reserva) {
@@ -631,10 +805,28 @@ class PlanoDigitalController extends Controller
             $espacios = Espacio::all();
             $horaLimite = $horaActual->copy()->addMinutes(15)->format('H:i:s');
 
-            $planificacionesActivasYProximas = Planificacion_Asignatura::with(['modulo', 'espacio', 'asignatura', 'horario.profesor'])
-                ->whereHas('horario', function ($query) use ($periodo) {
-                    $query->where('periodo', $periodo);
-                })
+            $planificacionesActivasYProximas = SemesterHelper::estaProgramacionAcademicaVigente($fechaActual, $periodo)
+                ? Planificacion_Asignatura::with(['modulo', 'espacio', 'asignatura', 'horario.profesor'])
+                    ->whereHas('horario', function ($query) use ($periodo) {
+                        $query->where('periodo', $periodo);
+                    })
+                    ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr, $horaLimite) {
+                        $query->where('dia', $diaActual)
+                            ->where(function($q) use ($horaActualStr, $horaLimite) {
+                                $q->where(function($q2) use ($horaActualStr) {
+                                    $q2->where('hora_inicio', '<=', $horaActualStr)
+                                       ->where('hora_termino', '>', $horaActualStr);
+                                })
+                                ->orWhere(function($q2) use ($horaActualStr, $horaLimite) {
+                                    $q2->where('hora_inicio', '>', $horaActualStr)
+                                       ->where('hora_inicio', '<=', $horaLimite);
+                                });
+                            });
+                    })
+                    ->get()
+                : collect();
+
+            $colaboradoresActivosYProximos = PlanificacionProfesorColaborador::with(['modulo', 'espacio', 'profesorColaborador.profesor', 'profesorColaborador.asignatura'])
                 ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr, $horaLimite) {
                     $query->where('dia', $diaActual)
                         ->where(function($q) use ($horaActualStr, $horaLimite) {
@@ -648,6 +840,9 @@ class PlanoDigitalController extends Controller
                             });
                         });
                 })
+                ->whereHas('profesorColaborador', fn($q) => $q->where('estado', 'activo')
+                    ->where('fecha_inicio', '<=', $fechaActual)
+                    ->where('fecha_termino', '>=', $fechaActual))
                 ->get();
 
             $reservasActivas = Reserva::with(['asignatura', 'profesor', 'solicitante'])
@@ -669,17 +864,24 @@ class PlanoDigitalController extends Controller
 
             $clasesNoRealizadasGlobal = ClaseNoRealizada::with('modulo')
                 ->where('fecha_clase', $fechaActual)
+                ->where('estado', 'no_realizada')
                 ->get()
                 ->groupBy('id_espacio');
 
             $reservasFinalizadasAnticipadamente = Reserva::where('fecha_reserva', $fechaActual)
                 ->where('estado', 'finalizada')
-                ->where('clase_finalizada_anticipadamente', true)
+                ->where(function ($q) use ($horaActualStr) {
+                    $q->where('clase_finalizada_anticipadamente', true)
+                      ->orWhere(function ($q2) use ($horaActualStr) {
+                          $q2->whereNotNull('hora_salida')
+                             ->where('hora_salida', '<=', $horaActualStr);
+                      });
+                })
                 ->get();
 
             return [
                 'success' => true,
-                'espacios' => $espacios->map(function ($espacio) use ($horaActual, $horaActualStr, $diaActual, $planificacionesActivasYProximas, $reservasActivas, $reservasProgramadas, $reservasProximas, $moduloActual, $horaLimite, $clasesNoRealizadasGlobal, $reservasFinalizadasAnticipadamente) {
+                'espacios' => $espacios->map(function ($espacio) use ($horaActual, $horaActualStr, $diaActual, $planificacionesActivasYProximas, $colaboradoresActivosYProximos, $reservasActivas, $reservasProgramadas, $reservasProximas, $moduloActual, $horaLimite, $clasesNoRealizadasGlobal, $reservasFinalizadasAnticipadamente) {
 
                 $estadoTabla = $espacio->estado;
 
@@ -687,22 +889,60 @@ class PlanoDigitalController extends Controller
                 $tieneReservaProxima = $reservasProximas->where('id_espacio', $espacio->id_espacio)->isNotEmpty();
 
                 $clasesNoRealizadasHoy = $clasesNoRealizadasGlobal->get($espacio->id_espacio, collect());
+                $reservasFinalizadasEspacio = $reservasFinalizadasAnticipadamente->where('id_espacio', $espacio->id_espacio);
 
                 $tieneClaseSinAsistentes = false;
                 foreach ($clasesNoRealizadasHoy as $clase) {
-                    if ($clase->modulo && $clase->modulo->hora_termino > $horaActualStr) {
+                    if (
+                        $clase->modulo
+                        && $clase->modulo->hora_termino > $horaActualStr
+                        && !$this->claseNoRealizadaFueFinalizada($clase, $reservasFinalizadasEspacio)
+                    ) {
                         $tieneClaseSinAsistentes = true;
                         break;
                     }
                 }
 
+                $coincideReservaEstado = function ($r, $p, $esColab = false) {
+                    $numModPlan = ModulosHelper::getNumeroModulo($p->id_modulo ?? null);
+                    if ($numModPlan !== null && $r->modulo_inicio !== null && $r->modulo_fin !== null) {
+                        if ($numModPlan < (int) $r->modulo_inicio || $numModPlan > (int) $r->modulo_fin) {
+                            return false;
+                        }
+                    } elseif ($p->modulo && $r->hora_salida && $r->hora_salida <= $p->modulo->hora_inicio) {
+                        return false;
+                    }
+
+                    $idAsigPlan = $esColab ? ($p->profesorColaborador?->id_asignatura ?? null) : ($p->id_asignatura ?? null);
+                    if ($r->id_asignatura && $idAsigPlan && $r->id_asignatura == $idAsigPlan) {
+                        return true;
+                    }
+                    $runDocente = $esColab
+                        ? ($p->profesorColaborador?->run_profesor_colaborador ?? $p->profesorColaborador?->run_profesor ?? null)
+                        : ($p->horario?->run_profesor ?? $p->asignatura?->run_profesor ?? null);
+                    if ($runDocente && $r->run_profesor && $this->normalizeRun($runDocente) === $this->normalizeRun($r->run_profesor)) {
+                        return true;
+                    }
+                    return false;
+                };
+
                 $claseEnCurso = $planificacionesActivasYProximas
                     ->where('id_espacio', $espacio->id_espacio)
-                    ->filter(function ($p) use ($horaActualStr, $reservasFinalizadasAnticipadamente, $espacio) {
-                        if ($p->modulo->hora_inicio <= $horaActualStr && $p->modulo->hora_termino > $horaActualStr) {
+                    ->filter(function ($p) use ($horaActualStr, $reservasFinalizadasAnticipadamente, $espacio, $coincideReservaEstado) {
+                        if ($p->modulo && $p->modulo->hora_inicio <= $horaActualStr && $p->modulo->hora_termino > $horaActualStr) {
                             $claseFinalizada = $reservasFinalizadasAnticipadamente->where('id_espacio', $espacio->id_espacio)
-                                ->where('id_asignatura', $p->id_asignatura)
-                                ->first();
+                                ->first(fn ($r) => $coincideReservaEstado($r, $p, false));
+                            return !$claseFinalizada;
+                        }
+                        return false;
+                    })->first();
+
+                $colaboradorEnCurso = $colaboradoresActivosYProximos
+                    ->where('id_espacio', $espacio->id_espacio)
+                    ->filter(function ($p) use ($horaActualStr, $reservasFinalizadasAnticipadamente, $espacio, $coincideReservaEstado) {
+                        if ($p->modulo && $p->modulo->hora_inicio <= $horaActualStr && $p->modulo->hora_termino > $horaActualStr) {
+                            $claseFinalizada = $reservasFinalizadasAnticipadamente->where('id_espacio', $espacio->id_espacio)
+                                ->first(fn ($r) => $coincideReservaEstado($r, $p, true));
                             return !$claseFinalizada;
                         }
                         return false;
@@ -710,23 +950,31 @@ class PlanoDigitalController extends Controller
 
                 $claseProxima = $planificacionesActivasYProximas
                     ->where('id_espacio', $espacio->id_espacio)
-                    ->filter(function ($p) use ($horaActualStr, $horaLimite, $reservasFinalizadasAnticipadamente, $espacio) {
-                        if ($p->modulo->hora_inicio > $horaActualStr && $p->modulo->hora_inicio <= $horaLimite) {
+                    ->filter(function ($p) use ($horaActualStr, $horaLimite, $reservasFinalizadasAnticipadamente, $espacio, $coincideReservaEstado) {
+                        if ($p->modulo && $p->modulo->hora_inicio > $horaActualStr && $p->modulo->hora_inicio <= $horaLimite) {
                             $claseFinalizada = $reservasFinalizadasAnticipadamente->where('id_espacio', $espacio->id_espacio)
-                                ->where('id_asignatura', $p->id_asignatura)
-                                ->first();
+                                ->first(fn ($r) => $coincideReservaEstado($r, $p, false));
                             return !$claseFinalizada;
                         }
                         return false;
                     })->first();
 
-                $tieneClaseEnCurso = $claseEnCurso !== null;
-                $tieneClaseProxima = $claseProxima !== null;
+                $colaboradorProxima = $colaboradoresActivosYProximos
+                    ->where('id_espacio', $espacio->id_espacio)
+                    ->filter(function ($p) use ($horaActualStr, $horaLimite, $reservasFinalizadasAnticipadamente, $espacio, $coincideReservaEstado) {
+                        if ($p->modulo && $p->modulo->hora_inicio > $horaActualStr && $p->modulo->hora_inicio <= $horaLimite) {
+                            $claseFinalizada = $reservasFinalizadasAnticipadamente->where('id_espacio', $espacio->id_espacio)
+                                ->first(fn ($r) => $coincideReservaEstado($r, $p, true));
+                            return !$claseFinalizada;
+                        }
+                        return false;
+                    })->first();
+
+                $tieneClaseEnCurso = ($claseEnCurso !== null) || ($colaboradorEnCurso !== null);
+                $tieneClaseProxima = ($claseProxima !== null) || ($colaboradorProxima !== null);
 
                 if ($estadoTabla === 'Mantención' || $estadoTabla === 'Mantenimiento') {
                     $estado = 'Mantención';
-                } elseif ($tieneClaseSinAsistentes) {
-                    $estado = 'Clase no registrada';
                 } elseif ($tieneReservaActiva) {
                     $reservaActiva = $reservasActivas->where('id_espacio', $espacio->id_espacio)->first();
                     if ($reservaActiva && $reservaActiva->tipo_reserva === 'espontanea') {
@@ -734,7 +982,9 @@ class PlanoDigitalController extends Controller
                     } else {
                         $estado = 'Clase registrada';
                     }
-                } elseif ($estadoTabla === 'Ocupado') {
+                } elseif ($tieneClaseSinAsistentes) {
+                    $estado = 'Clase no registrada';
+                } elseif ($estadoTabla === 'Ocupado' && $tieneReservaActiva) {
                     $estado = 'Ocupado';
                 } else {
                     $resProg = $reservasProgramadas->where('id_espacio', $espacio->id_espacio)->first();
@@ -760,14 +1010,24 @@ class PlanoDigitalController extends Controller
                 }
 
                 $informacionAdicional = null;
-                if ($tieneClaseEnCurso && $claseEnCurso) {
-                    $informacionAdicional = [
-                        'asignatura' => $claseEnCurso->asignatura->nombre_asignatura ?? 'Sin asignatura',
-                        'profesor' => $claseEnCurso->horario->profesor->name ?? 'No especificado',
-                        'modulo' => explode('.', $claseEnCurso->modulo->id_modulo)[1] ?? 'No especificado',
-                        'hora_inicio' => substr($claseEnCurso->modulo->hora_inicio, 0, 5),
-                        'hora_termino' => substr($claseEnCurso->modulo->hora_termino, 0, 5)
-                    ];
+                if ($tieneClaseEnCurso) {
+                    $curso = $claseEnCurso ?? $colaboradorEnCurso;
+                    if ($curso) {
+                        $asignaturaNombre = ($curso instanceof Planificacion_Asignatura)
+                            ? ($curso->asignatura?->nombre_asignatura ?? 'Sin asignatura')
+                            : ($curso->profesorColaborador?->nombre_asignatura ?? 'Sin asignatura');
+                        $profesorNombre = ($curso instanceof Planificacion_Asignatura)
+                            ? ($curso->horario?->profesor?->name ?? $curso->asignatura?->profesor?->name ?? 'No especificado')
+                            : ($curso->profesorColaborador?->profesor?->name ?? 'No especificado');
+
+                        $informacionAdicional = [
+                            'asignatura' => $asignaturaNombre,
+                            'profesor' => $profesorNombre,
+                            'modulo' => explode('.', $curso->modulo?->id_modulo ?? '')[1] ?? 'No especificado',
+                            'hora_inicio' => substr($curso->modulo?->hora_inicio ?? '00:00', 0, 5),
+                            'hora_termino' => substr($curso->modulo?->hora_termino ?? '00:00', 0, 5)
+                        ];
+                    }
                 } elseif ($tieneReservaActiva) {
                     $reservaActiva = $reservasActivas->where('id_espacio', $espacio->id_espacio)->first();
                     if ($reservaActiva) {
@@ -806,7 +1066,14 @@ class PlanoDigitalController extends Controller
 
 
     /**
+     * Alias compatible para la ruta /api/devolver-llaves
+     */
+    public function devolverLlaves(Request $request)
+    {
+        return $this->devolverEspacio($request);
+    }
 
+    /**
      * Devolver un espacio ocupado
      */
     public function devolverEspacio(Request $request)
@@ -815,21 +1082,23 @@ class PlanoDigitalController extends Controller
             // Establecer contexto del tenant desde el request
             $this->establecerContextoTenant();
 
+            if (!$request->has('run_usuario') && $request->has('run')) {
+                $request->merge(['run_usuario' => $request->input('run')]);
+            }
+
             $request->validate([
                 'id_espacio' => 'required|string',
-                'run_usuario' => 'required|numeric',
+                'run_usuario' => 'required',
                 'tipo_desocupacion' => 'sometimes|string|in:normal,forzosa',
                 'run_administrador' => 'required_if:tipo_desocupacion,forzosa'
             ]);
 
-            $idEspacio = $this->normalizeEspacioId($request->input('id_espacio'));
             $runUsuario = $request->input('run_usuario');
             $tipoDesocupacion = $request->input('tipo_desocupacion', 'normal');
             $runAdministrador = $request->input('run_administrador');
 
-            // Buscar el espacio
-            $espacio = Espacio::where('id_espacio', $idEspacio)->first();
-
+            // Buscar el espacio soportando alias y scopes de tenant
+            $espacio = \App\Helpers\EspacioAliasHelper::buscarEspacio($request->input('id_espacio'));
             if (!$espacio) {
                 return response()->json([
                     'success' => false,
@@ -837,49 +1106,103 @@ class PlanoDigitalController extends Controller
                 ], 404);
             }
 
-            // Verificar si el usuario tiene una reserva activa en este espacio
+            $idEspacio = $espacio->id_espacio;
+            $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($idEspacio);
+
+            // Normalizar RUNs del usuario (incluyendo formato exacto de DB si existe profesor o solicitante)
+            $runUsuarioRaw = (string) $runUsuario;
+            $runLimpio = strtoupper(preg_replace('/[^0-9Kk]/', '', $runUsuarioRaw));
+            $runSinDv = strlen($runLimpio) > 7 ? substr($runLimpio, 0, -1) : $runLimpio;
+            $profesorDoc = Profesor::buscarProfesor($runUsuarioRaw);
+            $solicitanteDoc = Solicitante::buscarSolicitante($runUsuarioRaw);
+            $runsUsuario = array_values(array_unique(array_filter([
+                $profesorDoc ? $profesorDoc->run_profesor : null,
+                $solicitanteDoc ? $solicitanteDoc->run_solicitante : null,
+                $runUsuarioRaw,
+                $runLimpio,
+                $runSinDv
+            ])));
+
+            // Verificar si el usuario tiene una reserva activa en este espacio (usando búsqueda indexada rápida)
             $reservaActiva = null;
 
-            // Si el run_usuario indica desocupación forzosa por falta de info (empieza con FORCE_)
             if (strpos($runUsuario, 'FORCE_') === 0) {
-                // Buscar cualquier reserva activa en este espacio
-                $reservaActiva = Reserva::where('id_espacio', $idEspacio)
+                $reservaActiva = Reserva::whereIn('id_espacio', $espaciosEquiv)
                     ->where('estado', 'activa')
+                    ->latest('updated_at')
                     ->first();
-
-
             } else {
-                // Búsqueda normal por RUN de usuario
-                $reservaActiva = Reserva::where(function ($query) use ($runUsuario) {
-                    $query
-                        ->where('run_profesor', $runUsuario)
-                        ->orWhere('run_solicitante', $runUsuario);
+                $reservaActiva = Reserva::where(function ($query) use ($runsUsuario) {
+                    $query->whereIn('run_profesor', $runsUsuario)
+                          ->orWhereIn('run_solicitante', $runsUsuario);
                 })
-                    ->where('id_espacio', $idEspacio)
+                    ->whereIn('id_espacio', $espaciosEquiv)
                     ->where('estado', 'activa')
+                    ->latest('updated_at')
                     ->first();
             }
 
+            // Si no hay reserva activa para el usuario, verificar si tiene una reserva de HOY que ya fue finalizada
             if (!$reservaActiva) {
-                \Log::warning("Intento de devolución sin reserva activa - Usuario: {$runUsuario}, Espacio: {$idEspacio}");
+                $reservaHoy = Reserva::where(function ($query) use ($runsUsuario) {
+                    $query->whereIn('run_profesor', $runsUsuario)
+                          ->orWhereIn('run_solicitante', $runsUsuario);
+                })
+                    ->whereIn('id_espacio', $espaciosEquiv)
+                    ->where('fecha_reserva', now()->toDateString())
+                    ->latest('updated_at')
+                    ->first();
 
-                // Verificar si el espacio ya está disponible (puede que ya se haya devuelto)
-                if ($espacio->estado === 'Disponible') {
-                    return response()->json([
-                        'success' => true,
-                        'mensaje' => 'El espacio ya está disponible',
-                        'espacio' => [
-                            'id' => $espacio->id_espacio,
-                            'nombre' => $espacio->nombre_espacio,
-                            'estado' => $espacio->estado
-                        ]
-                    ]);
+                if (!$reservaHoy && ($runLimpio || $runSinDv)) {
+                    $reservaHoy = Reserva::where(function ($query) use ($runLimpio, $runSinDv) {
+                        $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio]);
+                        if ($runSinDv) {
+                            $query->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv])
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        }
+                    })
+                        ->whereIn('id_espacio', $espaciosEquiv)
+                        ->where('fecha_reserva', now()->toDateString())
+                        ->latest('updated_at')
+                        ->first();
                 }
 
+                // Asegurar siempre que el espacio quede en Disponible
+                $espacio->estado = 'Disponible';
+                $espacio->save();
+
+                if ($reservaHoy && !str_contains($reservaHoy->observaciones ?? '', 'Devolución de llave')) {
+                    $reservaHoy->observaciones = trim(($reservaHoy->observaciones ?? '') . "\nDevolución de llave registrada a las " . now()->format('H:i:s'));
+                    $reservaHoy->save();
+                }
+
+                $this->limpiarCacheEstadosEspacios();
+
                 return response()->json([
-                    'success' => false,
-                    'mensaje' => 'No tienes una reserva activa en este espacio'
-                ], 400);
+                    'success' => true,
+                    'mensaje' => 'Devolución de llave registrada exitosamente. El espacio se encuentra disponible.',
+                    'espacio' => [
+                        'id' => $espacio->id_espacio,
+                        'nombre' => $espacio->nombre_espacio,
+                        'estado' => 'Disponible'
+                    ]
+                ]);
+            }
+
+            // Protección de 10 segundos contra rebotes involuntarios del lector de código de barras
+            $segundosDesdeActivacion = $reservaActiva->updated_at ? $reservaActiva->updated_at->diffInSeconds(now()) : 999;
+            if ($tipoDesocupacion !== 'forzosa' && $segundosDesdeActivacion < 10) {
+                return response()->json([
+                    'success' => true,
+                    'devolucion_bloqueada' => true,
+                    'mensaje' => 'Tu clase/sección en esta sala ya se encuentra activa y registrada exitosamente.',
+                    'espacio' => [
+                        'id' => $espacio->id_espacio,
+                        'nombre' => $espacio->nombre_espacio,
+                        'estado' => $espacio->estado
+                    ]
+                ]);
             }
 
             // NUEVA LÓGICA: Verificar si es un profesor devolviendo durante el primer módulo de una clase
@@ -891,9 +1214,13 @@ class PlanoDigitalController extends Controller
                 $horaActual = now()->format('H:i:s');
                 $diaActual = strtolower(now()->locale('es')->isoFormat('dddd'));
 
-                // Buscar planificaciones del profesor en este espacio para hoy
+                // Buscar planificaciones del profesor en este espacio para hoy en el período actual
+                $periodoActual = SemesterHelper::getCurrentPeriod();
                 $planificaciones = Planificacion_Asignatura::with(['asignatura', 'modulo'])
                     ->where('id_espacio', $idEspacio)
+                    ->whereHas('horario', function ($query) use ($periodoActual) {
+                        $query->where('periodo', $periodoActual);
+                    })
                     ->whereHas('asignatura', function ($query) use ($reservaActiva) {
                         $query->where('run_profesor', $reservaActiva->run_profesor);
                     })
@@ -956,45 +1283,43 @@ class PlanoDigitalController extends Controller
 
             // Actualizar la reserva activa del usuario: establecer hora_salida y cambiar estado a finalizada
             if ($reservaActiva) {
-                $reservaActiva->hora_salida = now()->format('H:i:s');
-                $reservaActiva->estado = 'finalizada';
-                $reservaActiva->clase_finalizada_anticipadamente = true;
+                $horaActualSalida = now()->format('H:i:s');
 
-                // Si es una desocupación forzosa, agregar información adicional
-                if ($tipoDesocupacion === 'forzosa') {
-                    $reservaActiva->observaciones = ($reservaActiva->observaciones ?? '')
-                        . "; DESOCUPACIÓN FORZOSA por administrador RUN: {$runAdministrador} el " . now()->format('Y-m-d H:i:s');
+                // Si estamos en medio de un bloque multi-módulo (y no es forzosa),
+                // NO sobreescribir hora_salida programada para no invalidar módulos siguientes.
+                // Registrar la salida real en observaciones y marcar anticipadamente.
+                $esSalidaEnBloqueMulti = $devolucionPrimerModulo
+                    && $tipoDesocupacion !== 'forzosa'
+                    && !empty($reservaActiva->hora_salida)
+                    && $horaActualSalida < $reservaActiva->hora_salida;
+
+                if ($esSalidaEnBloqueMulti) {
+                    // Preservar hora_salida programada: la evaluación de retiro anticipado
+                    // se hará al comparar observaciones vs planificación real del profesor.
+                    $reservaActiva->clase_finalizada_anticipadamente = true;
+                    $reservaActiva->observaciones = trim(
+                        ($reservaActiva->observaciones ?? '') .
+                        "\nSalida anticipada registrada a las {$horaActualSalida} (bloque multi-módulo, hora_salida programada conservada)"
+                    );
+                } else {
+                    // Fuera del bloque o desocupación forzosa: actualizar hora_salida normalmente
+                    $reservaActiva->hora_salida = $horaActualSalida;
+                    $reservaActiva->clase_finalizada_anticipadamente = true;
+
+                    // Si es una desocupación forzosa, agregar información adicional
+                    if ($tipoDesocupacion === 'forzosa') {
+                        $reservaActiva->observaciones = ($reservaActiva->observaciones ?? '')
+                            . "; DESOCUPACIÓN FORZOSA por administrador RUN: {$runAdministrador} el " . now()->format('Y-m-d H:i:s');
+                    }
+
+                    $reservaActiva->observaciones = trim(($reservaActiva->observaciones ?? '') . "\nFinalizada por el usuario a las " . $horaActualSalida);
                 }
 
-                $reservaActiva->observaciones = trim(($reservaActiva->observaciones ?? '') . "\nFinalizada por el usuario a las " . now()->format('H:i:s'));
+                $reservaActiva->estado = 'finalizada';
                 $reservaActiva->save();
 
                 // Enviar correo de confirmación de devolución
                 $this->enviarCorreoDevolucion($reservaActiva);
-            }
-
-            // Buscar si hay reservas finalizadas automáticamente que el profesor está devolviendo tarde
-            $reservaAutoFinalizada = Reserva::where(function ($query) use ($runUsuario) {
-                $query
-                    ->where('run_profesor', $runUsuario)
-                    ->orWhere('run_solicitante', $runUsuario);
-            })
-                ->where('id_espacio', $idEspacio)
-                ->where('estado', 'finalizada')
-                ->where('fecha_reserva', now()->toDateString())
-                ->whereNotNull('observaciones')
-                ->where('observaciones', 'LIKE', '%finalizó automáticamente por excederse en el tiempo%')
-                ->orderBy('updated_at', 'desc')
-                ->first();
-
-            if ($reservaAutoFinalizada) {
-                // El profesor está devolviendo la llave después de que la reserva fue auto-finalizada
-                $observacionActual = $reservaAutoFinalizada->observaciones ?? '';
-                $nuevaObservacion = "\nProfesor finalizó la clase más tarde y devolvió llave de acceso a las " . now()->format('H:i:s') . '.';
-                $reservaAutoFinalizada->observaciones = $observacionActual . $nuevaObservacion;
-                $reservaAutoFinalizada->save();
-
-
             }
 
             // Cambiar el estado del espacio a disponible
@@ -1037,8 +1362,6 @@ class PlanoDigitalController extends Controller
 
             return response()->json($respuesta);
         } catch (\Exception $e) {
-            \Log::error('Error al devolver espacio: ' . $e->getMessage());
-
             return response()->json([
                 'success' => false,
                 'mensaje' => 'Error al procesar la devolución: ' . $e->getMessage()
@@ -1143,7 +1466,6 @@ class PlanoDigitalController extends Controller
 
                     }
                 } catch (\Exception $e) {
-                    \Log::error("Error al registrar clase no realizada: " . $e->getMessage());
                 }
             }
 
@@ -1153,8 +1475,6 @@ class PlanoDigitalController extends Controller
                 'hubo_asistentes' => $huboAsistentes
             ]);
         } catch (\Exception $e) {
-            \Log::error('Error al registrar asistencia de clase: ' . $e->getMessage());
-
             return response()->json([
                 'success' => false,
                 'mensaje' => 'Error al registrar asistencia: ' . $e->getMessage()
@@ -1172,35 +1492,55 @@ class PlanoDigitalController extends Controller
                 $this->establecerContextoTenant();
 
                 $request->validate([
-                    'run_usuario' => 'required|numeric',
+                    'run_usuario' => 'required',
                     'id_espacio' => 'required|string',
                     'id_reserva_anterior' => 'required|string'
                 ]);
 
-                $runNuevo = $this->normalizeRun($request->input('run_usuario'));
+                $runRawNuevo = (string) $request->input('run_usuario');
+                $runNuevo = $this->normalizeRun($runRawNuevo);
+                $runLimpioNuevo = strtoupper(preg_replace('/[^0-9Kk]/', '', $runRawNuevo));
+                $runSinDvNuevo = strlen($runLimpioNuevo) > 7 ? substr($runLimpioNuevo, 0, -1) : $runNuevo;
                 $idEspacio = $this->normalizeEspacioId($request->input('id_espacio'));
                 $idReservaAnterior = $request->input('id_reserva_anterior');
 
                 // 1. Obtener datos de los involucrados
-                $docenteNuevo = Profesor::where('run_profesor', $runNuevo)->first();
+                $docenteNuevo = Profesor::buscarProfesor($runRawNuevo);
+                if (!$docenteNuevo) {
+                    $docenteNuevo = Profesor::withoutGlobalScopes()->where(function ($q) use ($runNuevo, $runLimpioNuevo, $runSinDvNuevo) {
+                        $q->where('run_profesor', $runNuevo)
+                          ->orWhere('run_profesor', $runLimpioNuevo)
+                          ->orWhere('run_profesor', $runSinDvNuevo)
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runNuevo])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpioNuevo])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDvNuevo]);
+                    })->first();
+                }
                 if (!$docenteNuevo) {
                     return response()->json(['success' => false, 'mensaje' => 'Docente nuevo no encontrado (' . $runNuevo . ')'], 404);
                 }
+                $runNuevo = $docenteNuevo->run_profesor;
 
+                $espacioObj = \App\Helpers\EspacioAliasHelper::buscarEspacio($idEspacio);
+                if ($espacioObj) {
+                    $idEspacio = $espacioObj->id_espacio;
+                }
+                $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($idEspacio);
 
                 $reservaAnterior = Reserva::with(['profesor', 'solicitante'])->find($idReservaAnterior);
-                if (!$reservaAnterior || $reservaAnterior->id_espacio !== $idEspacio) {
+                if (!$reservaAnterior || (!in_array($reservaAnterior->id_espacio, $espaciosEquiv) && $reservaAnterior->id_espacio !== $idEspacio)) {
                     return response()->json(['success' => false, 'mensaje' => 'Reserva anterior no válida'], 400);
                 }
 
                 $nombreAnterior = $reservaAnterior->profesor ? $reservaAnterior->profesor->name : ($reservaAnterior->solicitante ? $reservaAnterior->solicitante->nombre : 'Usuario desconocido');
                 $runAnterior = $reservaAnterior->run_profesor ?? $reservaAnterior->run_solicitante;
 
-                // 2. Finalizar reserva anterior
+                // 2. Finalizar/cancelar reserva anterior
                 $reservaAnterior->hora_salida = now()->format('H:i:s');
+                $accionDesc = $reservaAnterior->estado === 'programada' ? 'RESERVA PROGRAMADA CANCELADA' : 'CIERRE FORZADO';
                 $reservaAnterior->estado = 'finalizada';
                 $reservaAnterior->observaciones = ($reservaAnterior->observaciones ?? '')
-                    . "; CIERRE FORZADO por el docente del siguiente módulo: {$docenteNuevo->name} ({$runNuevo}) el " . now()->format('Y-m-d H:i:s');
+                    . "; {$accionDesc} por el docente titular: {$docenteNuevo->name} ({$runNuevo}) el " . now()->format('Y-m-d H:i:s');
                 $reservaAnterior->save();
 
                 // 3. Crear nueva reserva para el docente actual
@@ -1209,7 +1549,11 @@ class PlanoDigitalController extends Controller
                 $diaActual = strtolower($horaActual->locale('es')->isoFormat('dddd'));
                 $horaActualStr = $horaActual->format('H:i:s');
 
+                $periodoActual = SemesterHelper::getCurrentPeriod();
                 $planificacion = Planificacion_Asignatura::where('id_espacio', $idEspacio)
+                    ->whereHas('horario', function ($q) use ($periodoActual) {
+                        $q->where('periodo', $periodoActual);
+                    })
                     ->whereHas('asignatura', function ($q) use ($runNuevo) {
                         $q->where('run_profesor', $runNuevo);
                     })
@@ -1231,6 +1575,7 @@ class PlanoDigitalController extends Controller
                     // Activar la programada
                     $reservaProgramada->estado = 'activa';
                     $reservaProgramada->hora = $horaActualStr;
+                    $reservaProgramada->tipo_reserva = 'clase';
                     $reservaProgramada->observaciones = ($reservaProgramada->observaciones ?? '')
                         . "; Sesión iniciada forzosamente; el docente anterior ({$nombreAnterior} - {$runAnterior}) no liberó el espacio";
                     $reservaProgramada->save();
@@ -1255,47 +1600,121 @@ class PlanoDigitalController extends Controller
 
                     if ($planificacion) {
                         $nuevaReserva->id_asignatura = $planificacion->id_asignatura;
-                        // Extraer el número de módulo del id_modulo (ej: "LU.5" -> 5)
-                        $numModulo = explode('.', $planificacion->id_modulo)[1] ?? null;
-                        $nuevaReserva->modulo_inicio = $numModulo;
-                        $nuevaReserva->modulo_fin = $numModulo;
+                        
+                        // Encontrar bloques consecutivos de planificación del mismo docente en este espacio
+                        $periodo = SemesterHelper::getCurrentPeriod();
+                        $espacioLimpioForzado = str_replace(['-', ' '], '', $idEspacio);
+                        $planificacionesMismoBloque = Planificacion_Asignatura::with('modulo')
+                            ->where(function ($eq) use ($idEspacio, $espacioLimpioForzado) {
+                                $eq->where('id_espacio', $idEspacio)
+                                   ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioForzado]);
+                            })
+                            ->where('id_asignatura', $planificacion->id_asignatura)
+                            ->whereHas('horario', function ($q) use ($periodo) {
+                                $q->where('periodo', $periodo);
+                            })
+                            ->whereHas('modulo', function ($q) use ($diaActual) {
+                                $q->where('dia', $diaActual);
+                            })
+                            ->get();
 
-                        // Si el objeto modulo está cargado, usar su hora de término
-                        if ($planificacion->modulo) {
-                            $nuevaReserva->hora_salida = $planificacion->modulo->hora_termino;
-                        } else {
-                            // Fallback: intentar cargar el módulo o usar el mapeo estándar
-                            $moduloObj = Modulo::find($planificacion->id_modulo);
-                            if ($moduloObj) {
-                                $nuevaReserva->hora_salida = $moduloObj->hora_termino;
-                            } else {
-                                // Mapeo estándar de horas de término por módulo
-                                $horariosFin = [
-                                    1 => '09:00:00',
-                                    2 => '10:00:00',
-                                    3 => '11:00:00',
-                                    4 => '12:00:00',
-                                    5 => '13:00:00',
-                                    6 => '14:00:00',
-                                    7 => '15:00:00',
-                                    8 => '16:00:00',
-                                    9 => '17:00:00',
-                                    10 => '18:00:00',
-                                    11 => '19:00:00',
-                                    12 => '20:00:00',
-                                    13 => '21:00:00',
-                                    14 => '22:00:00',
-                                    15 => '23:00:00'
-                                ];
-                                if ($numModulo && isset($horariosFin[(int) $numModulo])) {
-                                    $nuevaReserva->hora_salida = $horariosFin[(int) $numModulo];
+                        $numModuloActual = ModulosHelper::getNumeroModulo($planificacion->id_modulo);
+                        $moduloFin = $numModuloActual;
+                        
+                        $modulosAsociados = [];
+                        foreach ($planificacionesMismoBloque as $planItem) {
+                            if ($planItem->modulo) {
+                                $num = ModulosHelper::getNumeroModulo($planItem->id_modulo);
+                                $modulosAsociados[$num] = $planItem->modulo;
+                            }
+                        }
+                        
+                        $cantidadModulos = 1;
+                        while (isset($modulosAsociados[$moduloFin + 1])) {
+                            $moduloFin++;
+                            $cantidadModulos++;
+                        }
+                        
+                        $moduloFinalObj = $modulosAsociados[$moduloFin] ?? $planificacion->modulo;
+                        $nuevaReserva->modulo_inicio = $numModuloActual;
+                        $nuevaReserva->modulo_fin = $moduloFin;
+                        $nuevaReserva->hora_salida = $moduloFinalObj->hora_termino ?? null;
+                        $nuevaReserva->modulos = $cantidadModulos;
+                    } else {
+                        // Buscar en PlanificacionProfesorColaborador
+                        $hoyColab = Carbon::today()->toDateString();
+                        $espacioLimpioForzado = str_replace(['-', ' '], '', $idEspacio);
+                        $planColaborador = PlanificacionProfesorColaborador::whereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioForzado])
+                            ->whereHas('profesorColaborador', function ($q) use ($runNuevo, $hoyColab) {
+                                $q->where('estado', 'activo')
+                                  ->where('fecha_inicio', '<=', $hoyColab)
+                                  ->where('fecha_termino', '>=', $hoyColab)
+                                  ->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runNuevo]);
+                            })
+                            ->whereHas('modulo', function ($q) use ($diaActual, $horaActualStr, $horaActual) {
+                                $q
+                                    ->where('dia', $diaActual)
+                                    ->where('hora_inicio', '<=', $horaActual->copy()->addMinutes(15)->toTimeString())
+                                    ->where('hora_termino', '>=', $horaActualStr);
+                            })
+                            ->first();
+
+                        if ($planColaborador) {
+                            $nuevaReserva->id_asignatura = $planColaborador->profesorColaborador->id_asignatura ?? null;
+                            $idColab = $planColaborador->id_profesor_colaborador;
+                            $planificacionesMismoBloque = PlanificacionProfesorColaborador::with('modulo')
+                                ->where(function ($eq) use ($idEspacio, $espacioLimpioForzado) {
+                                    $eq->where('id_espacio', $idEspacio)
+                                       ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioForzado]);
+                                })
+                                ->where('id_profesor_colaborador', $idColab)
+                                ->whereHas('modulo', function ($q) use ($diaActual) {
+                                    $q->where('dia', $diaActual);
+                                })
+                                ->get();
+
+                            $numModuloActual = ModulosHelper::getNumeroModulo($planColaborador->id_modulo);
+                            $moduloFin = $numModuloActual;
+                            $modulosAsociados = [];
+                            foreach ($planificacionesMismoBloque as $planItem) {
+                                if ($planItem->modulo) {
+                                    $num = ModulosHelper::getNumeroModulo($planItem->id_modulo);
+                                    $modulosAsociados[$num] = $planItem->modulo;
                                 }
+                            }
+                            $cantidadModulos = 1;
+                            while (isset($modulosAsociados[$moduloFin + 1])) {
+                                $moduloFin++;
+                                $cantidadModulos++;
+                            }
+                            $moduloFinalObj = $modulosAsociados[$moduloFin] ?? $planColaborador->modulo;
+                            $nuevaReserva->modulo_inicio = $numModuloActual;
+                            $nuevaReserva->modulo_fin = $moduloFin;
+                            $nuevaReserva->hora_salida = $moduloFinalObj->hora_termino ?? null;
+                            $nuevaReserva->modulos = $cantidadModulos;
+                        } elseif ($infoRecForzado = \App\Models\ClaseNoRealizada::obtenerRecuperacionProgramada($idEspacio, $runNuevo, Carbon::today()->toDateString(), $horaActualStr, 30)) {
+                            $nuevaReserva->id_asignatura = $infoRecForzado['id_asignatura'];
+                            $nuevaReserva->modulo_inicio = $infoRecForzado['modulo_inicio'];
+                            $nuevaReserva->modulo_fin = $infoRecForzado['modulo_fin'];
+                            $nuevaReserva->hora_salida = $infoRecForzado['hora_termino'];
+                            $nuevaReserva->modulos = $infoRecForzado['cantidad_modulos'];
+                            $nuevaReserva->tipo_reserva = 'recuperacion';
+                        } else {
+                            $diaNormalizado = ModulosHelper::normalizarDia($diaActual);
+                            $numModActual = ModulosHelper::obtenerModuloActual($horaActualStr, $diaNormalizado);
+                            if ($numModActual) {
+                                $horarioMod = ModulosHelper::getHorarioModulo($diaNormalizado, $numModActual);
+                                $nuevaReserva->modulo_inicio = $numModActual;
+                                $nuevaReserva->modulo_fin = $numModActual;
+                                $nuevaReserva->hora_salida = $horarioMod['fin'] ?? null;
+                                $nuevaReserva->modulos = 1;
                             }
                         }
                     }
 
                     $nuevaReserva->observaciones = "Sesión iniciada forzosamente; el docente anterior ({$nombreAnterior} - {$runAnterior}) no liberó el espacio";
                     $nuevaReserva->save();
+                    $this->enviarCorreoReserva($nuevaReserva);
                     $nuevaReservaId = $nuevaReserva->id_reserva;
 
                     \App\Models\ClaseNoRealizada::limpiarRegistrosIncorrectos(
@@ -1321,7 +1740,6 @@ class PlanoDigitalController extends Controller
                     'id_reserva' => $nuevaReservaId
                 ]);
             } catch (\Exception $e) {
-                \Log::error('Error en forzarCierreYTomarEspacio: ' . $e->getMessage());
                 return response()->json([
                     'success' => false,
                     'mensaje' => 'Error al procesar el cierre forzado: ' . $e->getMessage()
@@ -1341,91 +1759,210 @@ class PlanoDigitalController extends Controller
 
             // Registro de diagnóstico: confirmar que la función fue invocada (opcional)
 
-            // Log raw request payload before validating, to capture malformed scans
-            try {
-                \Log::info('verificarEstadoEspacioYReserva raw payload', [
-                    'raw_run' => $request->input('run'),
-                    'raw_id_espacio' => $request->input('id_espacio'),
-                    'content_type' => $request->header('Content-Type')
-                ]);
-            } catch (\Exception $e) {
-                \Log::warning('Error logging raw payload in verificarEstadoEspacioYReserva: ' . $e->getMessage());
-            }
-
             $request->validate([
-                'run' => 'required|numeric',
+                'run' => 'required',
                 'id_espacio' => 'required|string'
             ]);
 
-            $runUsuario = $this->normalizeRun($request->input('run'));
-            $idEspacio = $this->normalizeEspacioId($request->input('id_espacio'));
-
-            // Diagnostic logging for Chillán issue: log raw input, normalized id and tenant info
-            try {
-                $rawId = $request->input('id_espacio');
-                $tenantCur = Tenant::current();
-                \Log::info('verificarEstadoEspacioYReserva diagnostic', [
-                    'raw_id_espacio' => $rawId,
-                    'normalized_id_espacio' => $idEspacio,
-                    'tenant_id' => $tenantCur?->id ?? null,
-                    'tenant_domain' => $tenantCur?->domain ?? null,
-                    'connection_db' => \DB::connection('tenant')->getDatabaseName()
-                ]);
-            } catch (\Exception $e) {
-                \Log::warning('Error logging diagnostic in verificarEstadoEspacioYReserva: ' . $e->getMessage());
-            }
-
-
-            // Verificar que el espacio existe (ignorar scopes globales para evitar problemas de filtrado por sede/tenant)
-            $espacio = Espacio::withoutGlobalScopes()->where('id_espacio', $idEspacio)->first();
+            $runRawInput = (string) $request->input('run');
+            $runUsuario = $this->normalizeRun($runRawInput);
+            $runLimpio = strtoupper(preg_replace('/[^0-9Kk]/', '', $runRawInput));
+            $runSinDv = strlen($runLimpio) > 7 ? substr($runLimpio, 0, -1) : $runUsuario;
+            $profesorDoc = Profesor::buscarProfesor($runRawInput);
+            $solicitanteDoc = Solicitante::buscarSolicitante($runRawInput);
+            $espacio = \App\Helpers\EspacioAliasHelper::buscarEspacio($request->input('id_espacio'));
             if (!$espacio) {
-                \Log::warning('Espacio no encontrado en verificarEstadoEspacioYReserva', [
-                    'id_espacio' => $idEspacio,
-                    'database' => \DB::connection('tenant')->getDatabaseName()
-                ]);
                 return response()->json([
                     'tipo' => 'error',
-                    'mensaje' => 'Espacio no encontrado: ' . $idEspacio
+                    'mensaje' => 'Espacio no encontrado: ' . $request->input('id_espacio')
                 ], 404);
             }
+            $idEspacio = $espacio->id_espacio;
+            $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($idEspacio);
 
-            // Verificar si el usuario tiene una reserva activa en otro espacio (prioridad alta)
-            $reservaExistente = Reserva::where(function ($query) use ($runUsuario) {
-                $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
-                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
+            $runsUsuario = array_values(array_unique(array_filter([
+                $profesorDoc ? $profesorDoc->run_profesor : null,
+                $solicitanteDoc ? $solicitanteDoc->run_solicitante : null,
+                $runRawInput,
+                $runUsuario,
+                $runLimpio,
+                $runSinDv
+            ])));
+
+            // Verificar primero si el usuario tiene una reserva activa en ESTE espacio (priorizar devolución)
+            $reservaActiva = Reserva::where(function ($query) use ($runsUsuario) {
+                $query->whereIn('run_profesor', $runsUsuario)
+                      ->orWhereIn('run_solicitante', $runsUsuario);
             })
-                ->where('id_espacio', '!=', $idEspacio)
+                ->whereIn('id_espacio', $espaciosEquiv)
                 ->where('estado', 'activa')
-                ->whereNull('hora_salida')
+                ->latest('updated_at')
                 ->first();
 
-            if ($reservaExistente) {
-                // El usuario ya tiene una reserva activa en otro espacio
-                return response()->json([
-                    'tipo' => 'reserva_existente',
-                    'mensaje' => 'Ya tienes una reserva activa en otro espacio. Debes finalizarla antes de solicitar una nueva.',
-                    'espacio_disponible' => false
-                ]);
+            $autoFinalizadaEnEsteEscaneo = false;
+
+            // Si el usuario tiene una reserva activa en este espacio, verificar si corresponde a un bloque/módulo anterior
+            // que ya finalizó y el docente tiene una nueva clase programada inmediatamente (ej. bloque consecutivo / nueva sección)
+            if ($reservaActiva) {
+                $ahoraCheck = Carbon::now();
+                $horaActualCheckStr = $ahoraCheck->format('H:i:s');
+                $diaActualCheck = strtolower($ahoraCheck->locale('es')->isoFormat('dddd'));
+                $diasCheckActiva = array_values(array_unique([$diaActualCheck, ModulosHelper::normalizarDia($diaActualCheck)]));
+                $periodoCheckActiva = SemesterHelper::getCurrentPeriod();
+                $espacioLimpioCheckActiva = str_replace(['-', ' '], '', $idEspacio);
+
+                $fechaResStr = $reservaActiva->fecha_reserva instanceof Carbon 
+                    ? $reservaActiva->fecha_reserva->toDateString() 
+                    : (is_string($reservaActiva->fecha_reserva) ? substr($reservaActiva->fecha_reserva, 0, 10) : null);
+
+                $esDeFechaAnterior = ($fechaResStr && $fechaResStr < Carbon::today()->toDateString());
+                $esHorarioTerminado = ($reservaActiva->hora_salida && $reservaActiva->hora_salida <= $horaActualCheckStr);
+
+                // Buscar si tiene una nueva clase programada ahora (con margen de 15 min de anticipación)
+                $nuevaClaseProgramada = Planificacion_Asignatura::where(function ($eq) use ($idEspacio, $espaciosEquiv, $espacioLimpioCheckActiva) {
+                    $eq->where('id_espacio', $idEspacio)
+                       ->orWhereIn('id_espacio', $espaciosEquiv)
+                       ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioCheckActiva]);
+                })
+                    ->where(function ($q) use ($periodoCheckActiva) {
+                        $q->whereHas('horario', function ($hq) use ($periodoCheckActiva) {
+                            $hq->where('periodo', $periodoCheckActiva);
+                        })->orDoesntHave('horario');
+                    })
+                    ->where(function ($qPrincipal) use ($runUsuario, $runLimpio, $runSinDv) {
+                        $qPrincipal->whereHas('asignatura', function ($q) use ($runUsuario, $runLimpio, $runSinDv) {
+                            $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_reemplazo, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_reemplazo, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_reemplazo, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        })->orWhereHas('horario', function ($q) use ($runUsuario, $runLimpio, $runSinDv) {
+                            $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        });
+                    })
+                    ->whereHas('modulo', function ($q) use ($diasCheckActiva, $horaActualCheckStr, $ahoraCheck) {
+                        $q->whereIn('dia', $diasCheckActiva)
+                          ->where('hora_inicio', '<=', $ahoraCheck->copy()->addMinutes(15)->toTimeString())
+                          ->where('hora_termino', '>=', $horaActualCheckStr);
+                    })
+                    ->first();
+
+                if (!$nuevaClaseProgramada) {
+                    $nuevaClaseProgramada = PlanificacionProfesorColaborador::where(function ($eq) use ($idEspacio, $espaciosEquiv, $espacioLimpioCheckActiva) {
+                        $eq->where('id_espacio', $idEspacio)
+                           ->orWhereIn('id_espacio', $espaciosEquiv)
+                           ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioCheckActiva]);
+                    })
+                        ->whereHas('profesorColaborador', function ($q) use ($runUsuario, $runLimpio, $runSinDv) {
+                            $q->where('estado', 'activo')
+                              ->where('fecha_inicio', '<=', Carbon::today()->toDateString())
+                              ->where('fecha_termino', '>=', Carbon::today()->toDateString())
+                              ->where(function ($sq) use ($runUsuario, $runLimpio, $runSinDv) {
+                                  $sq->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                                     ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                                     ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                              });
+                        })
+                        ->whereHas('modulo', function ($q) use ($diasCheckActiva, $horaActualCheckStr, $ahoraCheck) {
+                            $q->whereIn('dia', $diasCheckActiva)
+                              ->where('hora_inicio', '<=', $ahoraCheck->copy()->addMinutes(15)->toTimeString())
+                              ->where('hora_termino', '>=', $horaActualCheckStr);
+                        })
+                        ->first();
+                }
+
+                $numModuloNuevo = $nuevaClaseProgramada ? ModulosHelper::getNumeroModulo($nuevaClaseProgramada->id_modulo) : null;
+                $numModuloAnterior = $reservaActiva->modulo_fin ?? $reservaActiva->modulo_inicio;
+                $esSiguienteModulo = ($numModuloAnterior && $numModuloNuevo && $numModuloAnterior < $numModuloNuevo);
+
+                // Si la reserva anterior ya cumplió su horario o es de un módulo anterior y el docente tiene clase ahora:
+                if ($esDeFechaAnterior || (($esHorarioTerminado || $esSiguienteModulo) && $nuevaClaseProgramada)) {
+                    $reservaActiva->estado = 'finalizada';
+                    if (!$reservaActiva->hora_salida || $esDeFechaAnterior) {
+                        $reservaActiva->hora_salida = $horaActualCheckStr;
+                    }
+                    $reservaActiva->observaciones = trim(($reservaActiva->observaciones ?? '') . ' | Auto-finalizada al iniciar siguiente clase/sección programada');
+                    $reservaActiva->save();
+                    $reservaActiva = null;
+                    $autoFinalizadaEnEsteEscaneo = true;
+
+                    if ($espacio->estado !== 'Disponible') {
+                        $espacio->estado = 'Disponible';
+                        $espacio->save();
+                    }
+                }
             }
 
-            // Verificar si el usuario tiene una reserva activa en este espacio
-            // Usamos una comparación más robusta para el RUN por si existen puntos o guiones en la BD
-            $reservaActiva = Reserva::where(function ($query) use ($runUsuario) {
-                $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
-                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
-            })
-                ->where('id_espacio', $idEspacio)
-                ->where('estado', 'activa')
-                ->first();
+            // Si no está devolviendo una reserva activa en este espacio, verificar si tiene reserva activa en otro espacio
+            if (!$reservaActiva) {
+                $reservaExistente = Reserva::where(function ($query) use ($runsUsuario) {
+                    $query->whereIn('run_profesor', $runsUsuario)
+                          ->orWhereIn('run_solicitante', $runsUsuario);
+                })
+                    ->whereNotIn('id_espacio', $espaciosEquiv)
+                    ->where('estado', 'activa')
+                    ->whereNull('hora_salida')
+                    ->first();
+
+                if ($reservaExistente) {
+                    $esAnterior = false;
+                    $fechaResStr = $reservaExistente->fecha_reserva instanceof Carbon 
+                        ? $reservaExistente->fecha_reserva->toDateString() 
+                        : (is_string($reservaExistente->fecha_reserva) ? substr($reservaExistente->fecha_reserva, 0, 10) : null);
+                    if ($fechaResStr && $fechaResStr < Carbon::today()->toDateString()) {
+                        $esAnterior = true;
+                    }
+                    if ($reservaExistente->hora_salida && $reservaExistente->hora_salida < Carbon::now()->format('H:i:s')) {
+                        $esAnterior = true;
+                    }
+
+                    if ($esAnterior) {
+                        $reservaExistente->estado = 'finalizada';
+                        $reservaExistente->observaciones = ($reservaExistente->observaciones ?? '') . ' | Auto-finalizada al ingresar a ' . $idEspacio;
+                        $reservaExistente->save();
+                        $reservaExistente = null;
+                    }
+                }
+
+                if ($reservaExistente) {
+                    return response()->json([
+                        'tipo' => 'reserva_existente',
+                        'id_espacio' => $espacio->id_espacio,
+                        'mensaje' => 'Ya tienes una reserva activa en otro espacio. Debes finalizarla antes de solicitar una nueva.',
+                        'espacio_disponible' => false
+                    ]);
+                }
+            }
 
             // Verificar si el espacio está disponible
             $espacioDisponible = $espacio->estado === 'Disponible';
 
             if ($reservaActiva) {
-                // El usuario tiene una reserva activa en este espacio
+                // Protección de 10 segundos contra rebote involuntario del lector físico de código de barras
+                $segundosDesdeActivacion = $reservaActiva->updated_at ? $reservaActiva->updated_at->diffInSeconds(now()) : 999;
+                if ($segundosDesdeActivacion < 10) {
+                    return response()->json([
+                        'tipo' => 'activacion_reciente',
+                        'id_espacio' => $espacio->id_espacio,
+                        'success' => true,
+                        'mensaje' => 'Tu nueva clase/sección en esta sala ya fue registrada exitosamente y se encuentra activa.',
+                        'reserva' => [
+                            'id_reserva' => $reservaActiva->id_reserva,
+                            'hora_inicio' => $reservaActiva->hora,
+                            'fecha' => $reservaActiva->fecha_reserva,
+                            'espacio' => $espacio->nombre_espacio
+                        ],
+                        'espacio_disponible' => false
+                    ]);
+                }
 
+                // El usuario tiene una reserva activa en este espacio -> Devolución
                 return response()->json([
                     'tipo' => 'devolucion',
+                    'id_espacio' => $espacio->id_espacio,
                     'mensaje' => 'Tienes una reserva activa en este espacio. ¿Deseas devolver las llaves?',
                     'reserva' => [
                         'id_reserva' => $reservaActiva->id_reserva,
@@ -1437,93 +1974,562 @@ class PlanoDigitalController extends Controller
                 ]);
             }
 
-            // Verificar si el usuario tiene una reserva PROGRAMADA en este espacio
-            $reservaProgramada = Reserva::where(function ($query) use ($runUsuario) {
-                $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
-                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
+            // Si el usuario NO tiene una reserva activa, pero sí tuvo una reserva HOY en este espacio que ya fue finalizada
+            // y está escaneando el espacio, procesar la devolución de llaves directamente sin error
+            $reservaFinalizadaHoyUsuario = Reserva::where(function ($query) use ($runsUsuario) {
+                $query->whereIn('run_profesor', $runsUsuario)
+                      ->orWhereIn('run_solicitante', $runsUsuario);
             })
-                ->where('id_espacio', $idEspacio)
-                ->where('estado', 'programada')
+                ->whereIn('id_espacio', $espaciosEquiv)
                 ->where('fecha_reserva', Carbon::today()->toDateString())
+                ->where('estado', 'finalizada')
+                ->latest('updated_at')
                 ->first();
 
-            if ($reservaProgramada) {
-                // El usuario tiene una reserva programada para este espacio.
-                // Verificar si la hora actual está dentro del rango de módulos de la reserva.
-                $ahora = Carbon::now();
-                $puedeActivar = false;
+            if (!$reservaFinalizadaHoyUsuario && ($runLimpio || $runSinDv)) {
+                $reservaFinalizadaHoyUsuario = Reserva::where(function ($query) use ($runLimpio, $runSinDv) {
+                    $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio]);
+                    if ($runSinDv) {
+                        $query->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv])
+                              ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                    }
+                })
+                    ->whereIn('id_espacio', $espaciosEquiv)
+                    ->where('fecha_reserva', Carbon::today()->toDateString())
+                    ->where('estado', 'finalizada')
+                    ->latest('updated_at')
+                    ->first();
+            }
 
-                if ($reservaProgramada->modulo_inicio && $reservaProgramada->modulo_fin) {
-                    // Verificar con la hora actual vs horarios de los módulos
-                    $horaActualStr = $ahora->format('H:i:s');
-                    $horarioModulos = $this->obtenerMapaHorariosModulos();
+            // Evaluar confirmación idempotente de devolución recién después de verificar si el docente
+            // tiene una nueva clase/ramo iniciando ahora en este mismo espacio.
+            $debeConfirmarDevolucionReciente = false;
+            if ($reservaFinalizadaHoyUsuario) {
+                $segundosDesdeCierre = $reservaFinalizadaHoyUsuario->updated_at
+                    ? $reservaFinalizadaHoyUsuario->updated_at->diffInSeconds(now())
+                    : 9999;
+                $espacioAtascadoOcupado = $espacio->estado !== 'Disponible'
+                    && !Reserva::whereIn('id_espacio', $espaciosEquiv)->where('estado', 'activa')->exists();
 
-                    $horaInicioModulo = $horarioModulos[$reservaProgramada->modulo_inicio]['inicio'] ?? null;
-                    $horaFinModulo = $horarioModulos[$reservaProgramada->modulo_fin]['fin'] ?? null;
+                if ($autoFinalizadaEnEsteEscaneo || $segundosDesdeCierre <= 180 || $espacioAtascadoOcupado) {
+                    $debeConfirmarDevolucionReciente = true;
+                }
+            }
 
-                    if ($horaInicioModulo && $horaFinModulo) {
-                        // Aplicar margen de 15 minutos para activación anticipada
-                        $horaInicioConMargen = Carbon::createFromFormat('H:i:s', $horaInicioModulo)->subMinutes(15)->format('H:i:s');
-                        $puedeActivar = ($horaActualStr >= $horaInicioConMargen && $horaActualStr <= $horaFinModulo);
+            // Datos temporales actuales
+            $ahora = Carbon::now();
+            $horaActualStr = $ahora->format('H:i:s');
+            $diaActualNormalizado = ModulosHelper::normalizarDia($ahora->locale('es')->isoFormat('dddd'));
+            $horarioModulos = ModulosHelper::getHorariosModulos()[$diaActualNormalizado] ?? [];
+            $periodoCheck = SemesterHelper::getCurrentPeriod();
+            $diaCheck = strtolower($ahora->locale('es')->isoFormat('dddd'));
+            $diasCheck = array_values(array_unique([$diaCheck, $diaActualNormalizado]));
+            $espacioLimpioCheck = str_replace(['-', ' '], '', $idEspacio);
+            $hoyFechaScanner = Carbon::today()->toDateString();
+
+            // Helper para verificar si un bloque/asignatura específico ya fue finalizado hoy
+            $verificarReservaFinalizadaScanner = function ($idAsig, $idMod, $moduloObj = null) use ($runUsuario, $runLimpio, $runSinDv, $espaciosEquiv, $idEspacio, $hoyFechaScanner, $horaActualStr, $horarioModulos) {
+                $numModulo = ModulosHelper::getNumeroModulo($idMod);
+                $resFin = Reserva::where(function ($query) use ($runUsuario, $runLimpio, $runSinDv) {
+                    $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                })
+                    ->where(function ($eq) use ($espaciosEquiv, $idEspacio) {
+                        $eq->whereIn('id_espacio', $espaciosEquiv)
+                           ->orWhere('id_espacio', $idEspacio);
+                    })
+                    ->where('fecha_reserva', $hoyFechaScanner)
+                    ->where('estado', 'finalizada')
+                    ->where(function ($q) use ($idAsig, $numModulo) {
+                        if ($numModulo !== null) {
+                            $q->where('modulo_inicio', '<=', $numModulo)
+                              ->where('modulo_fin', '>=', $numModulo);
+                        }
+                        if (!empty($idAsig)) {
+                            $q->where('id_asignatura', $idAsig);
+                        }
+                    })
+                    ->latest('updated_at')
+                    ->first();
+
+                if ($resFin) {
+                    $horaInicioMod = $moduloObj->hora_inicio ?? ($numModulo && isset($horarioModulos[$numModulo]['inicio']) ? $horarioModulos[$numModulo]['inicio'] : null);
+                    $horaTerminoMod = $moduloObj->hora_termino ?? ($numModulo && isset($horarioModulos[$numModulo]['fin']) ? $horarioModulos[$numModulo]['fin'] : null);
+
+                    // Si la reserva finalizada comenzó en un módulo anterior y fue cerrada antes o justo al inicio de este nuevo módulo,
+                    // corresponde al bloque anterior y NO debe bloquear el inicio de la nueva sección.
+                    if ($numModulo !== null && $resFin->modulo_inicio !== null && $resFin->modulo_inicio < $numModulo) {
+                        if (!$horaInicioMod || !$resFin->hora_salida || $resFin->hora_salida <= $horaInicioMod) {
+                            return null;
+                        }
+                    }
+
+                    // Si la reserva fue cerrada por doble escaneo accidental en el receso antes de que inicie el módulo (ej. 16:09 < 16:10),
+                    // o duró menos de 5 minutos mientras el módulo sigue vigente, reactivarla automáticamente en lugar de bloquear al docente.
+                    $cerradaAntesDelInicio = ($horaInicioMod && $resFin->hora_salida && $resFin->hora_salida <= $horaInicioMod);
+                    $duracionSegundos = ($resFin->hora && $resFin->hora_salida)
+                        ? abs(strtotime($resFin->hora_salida) - strtotime($resFin->hora))
+                        : 999;
+                    $moduloSigueVigente = (!$horaTerminoMod || $horaActualStr <= $horaTerminoMod);
+
+                    if ($cerradaAntesDelInicio || ($duracionSegundos < 300 && $moduloSigueVigente)) {
+                        return null;
                     }
                 }
 
-                if ($puedeActivar) {
-                    // Activar la reserva: cambiar de programada → activa
-                    $reservaProgramada->estado = 'activa';
-                    $reservaProgramada->hora = $ahora->format('H:i:s');
-                    $reservaProgramada->save();
+                return $resFin;
+            };
 
-                    // Marcar espacio como Ocupado
-                    $espacio->estado = 'Ocupado';
+            // Verificar con anticipación (hasta 15 minutos antes) si el usuario tiene una clase regular o temporal en este espacio AHORA
+            $tieneClaseAhora = false;
+            $claseProgramadaScanner = null;
+            $claseColabScanner = null;
+            $recScanner = null;
+            $reservaFinalizadaHoy = null;
+
+            $candidatosRegularesScanner = Planificacion_Asignatura::with(['modulo', 'asignatura'])
+                ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $espacioLimpioCheck) {
+                    $eq->where('id_espacio', $idEspacio)
+                       ->orWhereIn('id_espacio', $espaciosEquiv)
+                       ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioCheck]);
+                })
+                ->where(function ($q) use ($periodoCheck) {
+                    $q->whereHas('horario', function ($hq) use ($periodoCheck) {
+                        $hq->where('periodo', $periodoCheck);
+                    })->orDoesntHave('horario');
+                })
+                ->where(function ($qPrincipal) use ($runUsuario, $runLimpio, $runSinDv) {
+                    $qPrincipal->whereHas('asignatura', function ($q) use ($runUsuario, $runLimpio, $runSinDv) {
+                        $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_reemplazo, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_reemplazo, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_reemplazo, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                    })->orWhereHas('horario', function ($q) use ($runUsuario, $runLimpio, $runSinDv) {
+                        $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                    });
+                })
+                ->whereHas('modulo', function ($q) use ($diasCheck, $horaActualStr, $ahora) {
+                    $q->whereIn('dia', $diasCheck)
+                      ->where('hora_inicio', '<=', $ahora->copy()->addMinutes(15)->toTimeString())
+                      ->where('hora_termino', '>=', $horaActualStr);
+                })
+                ->get();
+
+            $candidatoRegFinalizado = null;
+            $reservaRegFinalizada = null;
+
+            foreach ($candidatosRegularesScanner as $candReg) {
+                $resFin = $verificarReservaFinalizadaScanner($candReg->id_asignatura, $candReg->id_modulo, $candReg->modulo);
+                if (!$resFin) {
+                    if (!$claseProgramadaScanner) {
+                        $claseProgramadaScanner = $candReg;
+                    } else {
+                        $esActivoActual = $candReg->modulo && $candReg->modulo->hora_inicio <= $horaActualStr && $candReg->modulo->hora_termino >= $horaActualStr;
+                        $esActivoPrevio = $claseProgramadaScanner->modulo && $claseProgramadaScanner->modulo->hora_inicio <= $horaActualStr && $claseProgramadaScanner->modulo->hora_termino >= $horaActualStr;
+                        if ($esActivoActual && !$esActivoPrevio) {
+                            $claseProgramadaScanner = $candReg;
+                        }
+                    }
+                } else {
+                    if (!$candidatoRegFinalizado) {
+                        $candidatoRegFinalizado = $candReg;
+                        $reservaRegFinalizada = $resFin;
+                    }
+                }
+            }
+
+            if ($claseProgramadaScanner) {
+                $tieneClaseAhora = true;
+            } elseif ($candidatoRegFinalizado) {
+                $claseProgramadaScanner = $candidatoRegFinalizado;
+                $reservaFinalizadaHoy = $reservaRegFinalizada;
+                $tieneClaseAhora = true;
+            } else {
+                $candidatosColabScanner = PlanificacionProfesorColaborador::with(['modulo', 'profesorColaborador.asignatura'])
+                    ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $espacioLimpioCheck) {
+                        $eq->where('id_espacio', $idEspacio)
+                           ->orWhereIn('id_espacio', $espaciosEquiv)
+                           ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioCheck]);
+                    })
+                    ->whereHas('profesorColaborador', function ($q) use ($runUsuario, $runLimpio, $runSinDv, $hoyFechaScanner) {
+                        $q->where('estado', 'activo')
+                          ->where('fecha_inicio', '<=', $hoyFechaScanner)
+                          ->where('fecha_termino', '>=', $hoyFechaScanner)
+                          ->where(function ($sq) use ($runUsuario, $runLimpio, $runSinDv) {
+                              $sq->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                                 ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                                 ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                          });
+                    })
+                    ->whereHas('modulo', function ($q) use ($diasCheck, $horaActualStr, $ahora) {
+                        $q->whereIn('dia', $diasCheck)
+                          ->where('hora_inicio', '<=', $ahora->copy()->addMinutes(15)->toTimeString())
+                          ->where('hora_termino', '>=', $horaActualStr);
+                    })
+                    ->get();
+
+                $candidatoColabFinalizado = null;
+                $reservaColabFinalizada = null;
+
+                foreach ($candidatosColabScanner as $candColab) {
+                    $resFinColab = $verificarReservaFinalizadaScanner(
+                        $candColab->profesorColaborador->id_asignatura ?? null,
+                        $candColab->id_modulo,
+                        $candColab->modulo
+                    );
+                    if (!$resFinColab) {
+                        if (!$claseColabScanner) {
+                            $claseColabScanner = $candColab;
+                        }
+                    } else {
+                        if (!$candidatoColabFinalizado) {
+                            $candidatoColabFinalizado = $candColab;
+                            $reservaColabFinalizada = $resFinColab;
+                        }
+                    }
+                }
+
+                if ($claseColabScanner) {
+                    $tieneClaseAhora = true;
+                } elseif ($candidatoColabFinalizado) {
+                    $claseColabScanner = $candidatoColabFinalizado;
+                    $reservaFinalizadaHoy = $reservaColabFinalizada;
+                    $tieneClaseAhora = true;
+                } else {
+                    // 1.c Fallback: Profesor colaborador activo asociado a una asignatura planificada en este espacio
+                    $asigIdsColabScanner = \App\Models\ProfesorColaborador::where('estado', 'activo')
+                        ->where('fecha_inicio', '<=', $hoyFechaScanner)
+                        ->where('fecha_termino', '>=', $hoyFechaScanner)
+                        ->whereNotNull('id_asignatura')
+                        ->where(function ($sq) use ($runUsuario, $runLimpio, $runSinDv) {
+                            $sq->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                               ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                               ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        })
+                        ->pluck('id_asignatura')
+                        ->unique()
+                        ->values()
+                        ->all();
+
+                    if (!empty($asigIdsColabScanner)) {
+                        $candidatosAsigColabScanner = Planificacion_Asignatura::with(['modulo', 'asignatura'])
+                            ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $espacioLimpioCheck) {
+                                $eq->where('id_espacio', $idEspacio)
+                                   ->orWhereIn('id_espacio', $espaciosEquiv)
+                                   ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$espacioLimpioCheck]);
+                            })
+                            ->whereIn('id_asignatura', $asigIdsColabScanner)
+                            ->whereHas('modulo', function ($q) use ($diasCheck, $horaActualStr, $ahora) {
+                                $q->whereIn('dia', $diasCheck)
+                                  ->where('hora_inicio', '<=', $ahora->copy()->addMinutes(15)->toTimeString())
+                                  ->where('hora_termino', '>=', $horaActualStr);
+                            })
+                            ->get();
+
+                        foreach ($candidatosAsigColabScanner as $candACS) {
+                            $resFinACS = $verificarReservaFinalizadaScanner($candACS->id_asignatura, $candACS->id_modulo, $candACS->modulo);
+                            if (!$resFinACS) {
+                                if (!$claseProgramadaScanner) {
+                                    $claseProgramadaScanner = $candACS;
+                                    $tieneClaseAhora = true;
+                                }
+                            } elseif (!$reservaFinalizadaHoy) {
+                                $claseProgramadaScanner = $candACS;
+                                $reservaFinalizadaHoy = $resFinACS;
+                                $tieneClaseAhora = true;
+                            }
+                        }
+                    }
+
+                    if (!$tieneClaseAhora) {
+                        $recScanner = \App\Models\ClaseNoRealizada::obtenerRecuperacionProgramada(
+                            $idEspacio,
+                            $runUsuario,
+                            $hoyFechaScanner,
+                            $horaActualStr,
+                            60
+                        );
+                        if ($recScanner) {
+                            $tieneClaseAhora = true;
+                            $resFinRec = $verificarReservaFinalizadaScanner(
+                                $recScanner['id_asignatura'] ?? null,
+                                $recScanner['id_modulo'] ?? null
+                            );
+                            if ($resFinRec) {
+                                $reservaFinalizadaHoy = $resFinRec;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Si se cerró una reserva recién (o se auto-finalizó en este escaneo) y NO hay un nuevo ramo/bloque pendiente por iniciar,
+            // confirmar la devolución de forma idempotente; si sí hay un nuevo ramo por iniciar (y no fue auto-finalizada en este mismo escaneo),
+            // permitir continuar para registrar la nueva clase.
+            if ($debeConfirmarDevolucionReciente && ($autoFinalizadaEnEsteEscaneo || !$tieneClaseAhora || $reservaFinalizadaHoy !== null)) {
+                if ($espacio->estado !== 'Disponible') {
+                    $espacio->estado = 'Disponible';
                     $espacio->save();
+                }
 
-                    \App\Models\ClaseNoRealizada::limpiarRegistrosIncorrectos(
-                        $idEspacio,
-                        Carbon::today()->toDateString(),
-                        $reservaProgramada->hora,
-                        $reservaProgramada->run_profesor ?? $runUsuario
+                return response()->json([
+                    'tipo' => 'devolucion',
+                    'id_espacio' => $espacio->id_espacio,
+                    'mensaje' => 'Devolución de llave confirmada exitosamente. El espacio se encuentra disponible.',
+                    'espacio_disponible' => true,
+                    'reserva' => [
+                        'id_reserva' => $reservaFinalizadaHoyUsuario->id_reserva,
+                        'hora_salida' => $reservaFinalizadaHoyUsuario->hora_salida ?? now()->format('H:i:s'),
+                        'espacio' => $espacio->nombre_espacio
+                    ]
+                ]);
+            }
+
+            // Si el docente tiene clase oficial en este bloque pero ya la finalizó hoy, no permitir reabrirla automáticamente
+            if ($tieneClaseAhora) {
+                if ($reservaFinalizadaHoy) {
+                    $esAutoFinalizada = (
+                        str_contains($reservaFinalizadaHoy->observaciones ?? '', 'Finalizada automáticamente') ||
+                        str_contains($reservaFinalizadaHoy->observaciones ?? '', 'finalizó automáticamente') ||
+                        str_contains($reservaFinalizadaHoy->observaciones ?? '', 'Auto-finalizada') ||
+                        str_contains($reservaFinalizadaHoy->observaciones ?? '', 'Llave no devuelta') ||
+                        str_contains($reservaFinalizadaHoy->observaciones ?? '', 'tiempo límite excedido')
                     );
 
+                    if ($esAutoFinalizada) {
+                        if (!str_contains($reservaFinalizadaHoy->observaciones ?? '', 'Devolución de llave registrada') && !str_contains($reservaFinalizadaHoy->observaciones ?? '', 'devolvió llave de acceso')) {
+                            $reservaFinalizadaHoy->observaciones = trim(
+                                ($reservaFinalizadaHoy->observaciones ?? '') .
+                                "\nDevolución de llave registrada por el docente a las {$horaActualStr} (devolución tardía tras auto-cierre)."
+                            );
+                            $reservaFinalizadaHoy->save();
+                        }
 
+                        // Asegurar que el espacio esté disponible
+                        if ($espacio->estado !== 'Disponible') {
+                            $espacio->estado = 'Disponible';
+                            $espacio->save();
+                        }
+
+                        return response()->json([
+                            'tipo' => 'devolucion',
+                            'id_espacio' => $espacio->id_espacio,
+                            'mensaje' => 'Devolución de llave registrada exitosamente a las ' . substr($horaActualStr, 0, 5) . '. (La sala había sido cerrada automáticamente por el sistema al término del módulo).',
+                            'espacio_disponible' => true,
+                            'reserva' => [
+                                'id_reserva' => $reservaFinalizadaHoy->id_reserva,
+                                'hora_salida' => $horaActualStr,
+                                'espacio' => $espacio->nombre_espacio
+                            ]
+                        ]);
+                    }
+
+                    // Asegurar que el espacio esté disponible
+                    if ($espacio->estado !== 'Disponible') {
+                        $espacio->estado = 'Disponible';
+                        $espacio->save();
+                    }
 
                     return response()->json([
-                        'tipo' => 'activacion_reserva',
-                        'success' => true,
-                        'mensaje' => 'Reserva programada activada exitosamente. El espacio ha sido asignado.',
+                        'tipo' => 'devolucion',
+                        'id_espacio' => $espacio->id_espacio,
+                        'mensaje' => 'Devolución de llave confirmada exitosamente a las ' . substr($horaActualStr, 0, 5) . '. La clase ya se encontraba finalizada y el espacio se encuentra disponible.',
+                        'espacio_disponible' => true,
                         'reserva' => [
-                            'id_reserva' => $reservaProgramada->id_reserva,
-                            'hora_inicio' => $reservaProgramada->hora,
-                            'fecha' => $reservaProgramada->fecha_reserva,
-                            'espacio' => $espacio->nombre_espacio,
-                            'nombre_actividad' => $reservaProgramada->nombre_actividad,
-                        ],
-                        'espacio_disponible' => false
+                            'id_reserva' => $reservaFinalizadaHoy->id_reserva,
+                            'hora_salida' => $reservaFinalizadaHoy->hora_salida ?? $horaActualStr,
+                            'espacio' => $espacio->nombre_espacio
+                        ]
                     ]);
+                }
+            } else {
+                // Si el docente no tiene un nuevo bloque iniciando ahora pero viene a devolver la llave
+                // después de que el sistema auto-finalizara su reserva previa hoy,
+                // registrar su salida tardía en lugar de abrir una reserva espontánea falsa.
+                $reservaAutoCerradaReciente = Reserva::where(function ($query) use ($runUsuario) {
+                    $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                          ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
+                })
+                    ->whereIn('id_espacio', $espaciosEquiv)
+                    ->where('fecha_reserva', Carbon::today()->toDateString())
+                    ->where('estado', 'finalizada')
+                    ->where(function ($q) {
+                        $q->where('observaciones', 'LIKE', '%Finalizada automáticamente%')
+                          ->orWhere('observaciones', 'LIKE', '%finalizó automáticamente%')
+                          ->orWhere('observaciones', 'LIKE', '%Auto-finalizada%')
+                          ->orWhere('observaciones', 'LIKE', '%Llave no devuelta%')
+                          ->orWhere('observaciones', 'LIKE', '%tiempo límite excedido%');
+                    })
+                    ->where(function ($q) {
+                        $q->whereNull('observaciones')
+                          ->orWhere(function ($sq) {
+                              $sq->where('observaciones', 'NOT LIKE', '%Devolución de llave registrada%')
+                                 ->where('observaciones', 'NOT LIKE', '%devolvió llave de acceso%');
+                          });
+                    })
+                    ->latest('updated_at')
+                    ->first();
+
+                if ($reservaAutoCerradaReciente) {
+                    if (!str_contains($reservaAutoCerradaReciente->observaciones ?? '', 'Devolución de llave registrada') && !str_contains($reservaAutoCerradaReciente->observaciones ?? '', 'devolvió llave de acceso')) {
+                        $reservaAutoCerradaReciente->observaciones = trim(
+                            ($reservaAutoCerradaReciente->observaciones ?? '') .
+                            "\nDevolución de llave registrada por el docente a las {$horaActualStr} (devolución tardía tras auto-cierre)."
+                        );
+                        $reservaAutoCerradaReciente->save();
+                    }
+
+                    // Asegurar que el espacio esté disponible
+                    if ($espacio->estado !== 'Disponible') {
+                        $espacio->estado = 'Disponible';
+                        $espacio->save();
+                    }
+
+                    return response()->json([
+                        'tipo' => 'clase_ya_finalizada',
+                        'id_espacio' => $espacio->id_espacio,
+                        'mensaje' => 'Devolución de llave registrada exitosamente a las ' . substr($horaActualStr, 0, 5) . '. (La sala había sido cerrada automáticamente por el sistema).',
+                        'espacio_disponible' => true,
+                        'reserva' => [
+                            'id_reserva' => $reservaAutoCerradaReciente->id_reserva,
+                            'hora_salida' => $horaActualStr,
+                            'espacio' => $espacio->nombre_espacio
+                        ]
+                    ]);
+                }
+            }
+
+            // Verificar si el usuario tiene reservas PROGRAMADAS en este espacio hoy
+            $reservasProgramadasUsuario = Reserva::where(function ($query) use ($runUsuario, $runLimpio, $runSinDv) {
+                $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+            })
+                ->whereIn('id_espacio', $espaciosEquiv)
+                ->where('estado', 'programada')
+                ->where('fecha_reserva', Carbon::today()->toDateString())
+                ->get();
+
+            $reservaActivable = null;
+            $reservaFueraHorario = null;
+
+            foreach ($reservasProgramadasUsuario as $rp) {
+                if ($rp->modulo_inicio && $rp->modulo_fin) {
+                    $horaInicioMod = $horarioModulos[$rp->modulo_inicio]['inicio'] ?? null;
+                    $horaFinMod = $horarioModulos[$rp->modulo_fin]['fin'] ?? null;
+
+                    if ($horaInicioMod && $horaFinMod) {
+                        $horaInicioConMargen = Carbon::createFromFormat('H:i:s', $horaInicioMod)->subMinutes(15)->format('H:i:s');
+                        if ($horaActualStr >= $horaInicioConMargen && $horaActualStr <= $horaFinMod) {
+                            $reservaActivable = $rp;
+                            break;
+                        }
+                    }
+                }
+                if (!$reservaFueraHorario) {
+                    $reservaFueraHorario = $rp;
+                }
+            }
+
+            if ($reservaActivable) {
+                // Activar la reserva: cambiar de programada → activa
+                $reservaActivable->estado = 'activa';
+                $reservaActivable->hora = $ahora->format('H:i:s');
+                if ($tieneClaseAhora) {
+                    $reservaActivable->tipo_reserva = 'clase';
+                    if ($claseProgramadaScanner && empty($reservaActivable->id_asignatura)) {
+                        $reservaActivable->id_asignatura = $claseProgramadaScanner->id_asignatura;
+                    }
+                }
+                $reservaActivable->save();
+
+                // Marcar espacio como Ocupado
+                $espacio->estado = 'Ocupado';
+                $espacio->save();
+
+                return response()->json([
+                    'tipo' => 'activacion_reserva',
+                    'id_espacio' => $espacio->id_espacio,
+                    'success' => true,
+                    'mensaje' => 'Reserva programada activada exitosamente. El espacio ha sido asignado.',
+                    'reserva' => [
+                        'id_reserva' => $reservaActivable->id_reserva,
+                        'hora_inicio' => $reservaActivable->hora,
+                        'fecha' => $reservaActivable->fecha_reserva,
+                        'espacio' => $espacio->nombre_espacio,
+                        'nombre_actividad' => $reservaActivable->nombre_actividad,
+                    ],
+                    'espacio_disponible' => false
+                ]);
+            }
+
+            // Solo bloquear por fuera de horario si el docente NO tiene una clase oficial en este momento
+            if ($reservaFueraHorario && !$tieneClaseAhora) {
+                return response()->json([
+                    'tipo' => 'reserva_fuera_horario',
+                    'id_espacio' => $espacio->id_espacio,
+                    'success' => false,
+                    'mensaje' => 'Tienes una reserva programada para este espacio, pero aún no es el horario correspondiente. La reserva se activará cuando llegue el momento.',
+                    'reserva' => [
+                        'id_reserva' => $reservaFueraHorario->id_reserva,
+                        'fecha' => $reservaFueraHorario->fecha_reserva,
+                        'modulo_inicio' => $reservaFueraHorario->modulo_inicio,
+                        'modulo_fin' => $reservaFueraHorario->modulo_fin,
+                        'nombre_actividad' => $reservaFueraHorario->nombre_actividad,
+                    ],
+                    'espacio_disponible' => false
+                ]);
+            }
+
+            // Si el espacio figuraba como no disponible pero no tiene reserva activa vigente (o la última ya expiró), liberarlo
+            if (!$espacioDisponible) {
+                $reservaOcupanteCheck = Reserva::whereIn('id_espacio', $espaciosEquiv)
+                    ->where('estado', 'activa')
+                    ->orderBy('created_at', 'desc')
+                    ->first();
+
+                if (!$reservaOcupanteCheck) {
+                    $espacio->estado = 'Disponible';
+                    $espacio->save();
+                    $espacioDisponible = true;
                 } else {
-                    // El usuario tiene reserva programada pero NO estamos en la franja horaria
+                    $fechaResOcStr = $reservaOcupanteCheck->fecha_reserva instanceof Carbon
+                        ? $reservaOcupanteCheck->fecha_reserva->toDateString()
+                        : (is_string($reservaOcupanteCheck->fecha_reserva) ? substr($reservaOcupanteCheck->fecha_reserva, 0, 10) : null);
+                    $esExpiradaOc = ($fechaResOcStr && $fechaResOcStr < Carbon::today()->toDateString())
+                        || ($reservaOcupanteCheck->hora_salida && $reservaOcupanteCheck->hora_salida <= $horaActualStr);
 
+                    if ($esExpiradaOc) {
+                        $reservaOcupanteCheck->estado = 'finalizada';
+                        if (!$reservaOcupanteCheck->hora_salida) {
+                            $reservaOcupanteCheck->hora_salida = $horaActualStr;
+                        }
+                        $reservaOcupanteCheck->observaciones = trim(($reservaOcupanteCheck->observaciones ?? '') . ' | Auto-finalizada por término de horario');
+                        $reservaOcupanteCheck->save();
 
-                    return response()->json([
-                        'tipo' => 'reserva_fuera_horario',
-                        'success' => false,
-                        'mensaje' => 'Tienes una reserva programada para este espacio, pero aún no es el horario correspondiente. La reserva se activará cuando llegue el momento.',
-                        'reserva' => [
-                            'id_reserva' => $reservaProgramada->id_reserva,
-                            'fecha' => $reservaProgramada->fecha_reserva,
-                            'modulo_inicio' => $reservaProgramada->modulo_inicio,
-                            'modulo_fin' => $reservaProgramada->modulo_fin,
-                            'nombre_actividad' => $reservaProgramada->nombre_actividad,
-                        ],
-                        'espacio_disponible' => false
-                    ]);
+                        $espacio->estado = 'Disponible';
+                        $espacio->save();
+                        $espacioDisponible = true;
+                    }
                 }
             }
 
             if ($espacioDisponible) {
                 // Antes de permitir nueva reserva, verificar si hay una reserva programada
                 // de OTRO usuario que cubre el módulo actual
-                $reservaProgramadaOtro = Reserva::with(['profesor', 'solicitante'])
+                $reservasProgramadasOtro = Reserva::with(['profesor', 'solicitante'])
                     ->where('id_espacio', $idEspacio)
                     ->where('estado', 'programada')
                     ->where('fecha_reserva', Carbon::today()->toDateString())
@@ -1534,78 +2540,111 @@ class PlanoDigitalController extends Controller
                             $q->whereNotNull('run_solicitante')->whereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') != ?", [$runUsuario]);
                         });
                     })
-                    ->first();
+                    ->get();
 
-                if ($reservaProgramadaOtro && $reservaProgramadaOtro->modulo_inicio && $reservaProgramadaOtro->modulo_fin) {
-                    $horaActualStr = Carbon::now()->format('H:i:s');
-                    $horarioModulos = $this->obtenerMapaHorariosModulos();
-                    $horaInicioMod = $horarioModulos[$reservaProgramadaOtro->modulo_inicio]['inicio'] ?? null;
-                    $horaFinMod = $horarioModulos[$reservaProgramadaOtro->modulo_fin]['fin'] ?? null;
-
-                    if ($horaInicioMod && $horaFinMod && $horaActualStr >= $horaInicioMod && $horaActualStr <= $horaFinMod) {
-                        // Hay una reserva programada de otro usuario que cubre el horario actual
-                        $nombreOcupante = $reservaProgramadaOtro->profesor->name
-                            ?? $reservaProgramadaOtro->solicitante->nombre
-                            ?? 'Otro usuario';
-
-                        return response()->json([
-                            'tipo' => 'espacio_ocupado',
-                            'mensaje' => "El espacio tiene una reserva programada por {$nombreOcupante} en este horario.",
-                            'espacio_disponible' => false,
-                            'ocupante' => [
-                                'tipo' => $reservaProgramadaOtro->run_profesor ? 'profesor' : 'solicitante',
-                                'nombre' => $nombreOcupante,
-                                'run' => $reservaProgramadaOtro->run_profesor ?? $reservaProgramadaOtro->run_solicitante,
-                                'hora_inicio' => $horarioModulos[$reservaProgramadaOtro->modulo_inicio]['inicio'] ?? '-',
-                                'fecha' => $reservaProgramadaOtro->fecha_reserva,
-                            ]
-                        ]);
+                $reservaProgramadaOtroActual = null;
+                foreach ($reservasProgramadasOtro as $rpo) {
+                    if ($rpo->modulo_inicio && $rpo->modulo_fin) {
+                        $horaInicioMod = $horarioModulos[$rpo->modulo_inicio]['inicio'] ?? null;
+                        $horaFinMod = $horarioModulos[$rpo->modulo_fin]['fin'] ?? null;
+                        if ($horaInicioMod && $horaFinMod && $horaActualStr >= $horaInicioMod && $horaActualStr <= $horaFinMod) {
+                            $reservaProgramadaOtroActual = $rpo;
+                            break;
+                        }
                     }
+                }
+
+                if ($reservaProgramadaOtroActual) {
+                    $nombreOcupante = $reservaProgramadaOtroActual->profesor->name
+                        ?? $reservaProgramadaOtroActual->solicitante->nombre
+                        ?? 'Otro usuario';
+
+                    return response()->json([
+                        'tipo' => 'espacio_ocupado',
+                        'id_espacio' => $espacio->id_espacio,
+                        'mensaje' => $tieneClaseAhora 
+                            ? "El espacio tiene una reserva temporal programada por {$nombreOcupante}, pero usted tiene clase programada en este bloque."
+                            : "El espacio tiene una reserva programada por {$nombreOcupante} en este horario.",
+                        'espacio_disponible' => false,
+                        'puede_forzar_cierre' => $tieneClaseAhora,
+                        'es_reserva_programada' => true,
+                        'id_reserva_anterior' => $reservaProgramadaOtroActual->id_reserva,
+                        'ocupante' => [
+                            'tipo' => $reservaProgramadaOtroActual->run_profesor ? 'profesor' : 'solicitante',
+                            'nombre' => $nombreOcupante,
+                            'run' => $reservaProgramadaOtroActual->run_profesor ?? $reservaProgramadaOtroActual->run_solicitante,
+                            'hora_inicio' => $horarioModulos[$reservaProgramadaOtroActual->modulo_inicio]['inicio'] ?? '-',
+                            'fecha' => $reservaProgramadaOtroActual->fecha_reserva,
+                        ]
+                    ]);
                 }
 
                 // [NUEVO] Verificar si hay una clase programada (Planificacion_Asignatura) de otro docente
                 // que cubra el horario actual o que inicie en los próximos 15 minutos.
-                $horaActual = Carbon::now();
-                $diaActual = strtolower($horaActual->locale('es')->isoFormat('dddd'));
-                $horaActualStr = $horaActual->format('H:i:s');
-                $runUsuarioLimpio = str_replace(['.', '-', ' '], '', $runUsuario);
+                // IMPORTANTE: Solo evaluar si el docente escaneado NO tiene su propia clase/recuperación en este bloque.
+                $claseProgramadaOtro = null;
+                if (!$tieneClaseAhora) {
+                    $horaActual = Carbon::now();
+                    $diaActual = strtolower($horaActual->locale('es')->isoFormat('dddd'));
+                    $horaActualStr = $horaActual->format('H:i:s');
+                    $runUsuarioLimpio = str_replace(['.', '-', ' '], '', $runUsuario);
 
-                $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
-                    ->where('id_espacio', $idEspacio)
-                    ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
-                        $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
-                    })
-                    ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr) {
-                        $query->where('dia', $diaActual)
-                              ->where('hora_inicio', '<=', $horaActualStr)
-                              ->where('hora_termino', '>', $horaActualStr);
-                    })
-                    ->first();
+                    $periodoActual = SemesterHelper::getCurrentPeriod();
+                    $idEspacioLimpio = str_replace(['-', ' '], '', $idEspacio);
+                    if (SemesterHelper::estaProgramacionAcademicaVigente($horaActual, $periodoActual)) {
+                        $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
+                            ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $idEspacioLimpio) {
+                                $eq->where('id_espacio', $idEspacio)
+                                   ->orWhereIn('id_espacio', $espaciosEquiv)
+                                   ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$idEspacioLimpio]);
+                            })
+                            ->whereHas('horario', function ($query) use ($periodoActual) {
+                                $query->where('periodo', $periodoActual);
+                            })
+                            ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
+                                $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
+                            })
+                            ->whereHas('modulo', function ($query) use ($diasCheck, $horaActualStr) {
+                                $query->whereIn('dia', $diasCheck)
+                                      ->where('hora_inicio', '<=', $horaActualStr)
+                                      ->where('hora_termino', '>', $horaActualStr);
+                            })
+                            ->first();
 
-                if (!$claseProgramadaOtro) {
-                    // Si no hay clase en curso, buscar si hay una clase que empiece en los próximos 15 minutos
-                    $horaLimiteAnticipada = $horaActual->copy()->addMinutes(15)->format('H:i:s');
-                    $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
-                        ->where('id_espacio', $idEspacio)
-                        ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
-                            $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
-                        })
-                        ->whereHas('modulo', function ($query) use ($diaActual, $horaActualStr, $horaLimiteAnticipada) {
-                            $query->where('dia', $diaActual)
-                                  ->where('hora_inicio', '>', $horaActualStr)
-                                  ->where('hora_inicio', '<=', $horaLimiteAnticipada);
-                        })
-                        ->first();
+                        if (!$claseProgramadaOtro) {
+                            // Si no hay clase en curso, buscar si hay una clase que empiece en los próximos 15 minutos
+                            $horaLimiteAnticipada = $horaActual->copy()->addMinutes(15)->format('H:i:s');
+                            $claseProgramadaOtro = Planificacion_Asignatura::with(['asignatura.profesor', 'modulo'])
+                                ->where(function ($eq) use ($idEspacio, $espaciosEquiv, $idEspacioLimpio) {
+                                    $eq->where('id_espacio', $idEspacio)
+                                       ->orWhereIn('id_espacio', $espaciosEquiv)
+                                       ->orWhereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [$idEspacioLimpio]);
+                                })
+                                ->whereHas('horario', function ($query) use ($periodoActual) {
+                                    $query->where('periodo', $periodoActual);
+                                })
+                                ->whereHas('asignatura', function ($query) use ($runUsuarioLimpio) {
+                                    $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') != ?", [$runUsuarioLimpio]);
+                                })
+                                ->whereHas('modulo', function ($query) use ($diasCheck, $horaActualStr, $horaLimiteAnticipada) {
+                                    $query->whereIn('dia', $diasCheck)
+                                          ->where('hora_inicio', '>', $horaActualStr)
+                                          ->where('hora_inicio', '<=', $horaLimiteAnticipada);
+                                })
+                                ->first();
+                        }
+                    }
                 }
 
                 if ($claseProgramadaOtro) {
-                    $nombreDocente = $claseProgramadaOtro->asignatura->profesor->name ?? 'Docente programado';
-                    $nombreAsignatura = $claseProgramadaOtro->asignatura->nombre_asignatura ?? 'Clase regular';
-                    $horaInicio = $claseProgramadaOtro->modulo->hora_inicio ?? '-';
-                    $horaTermino = $claseProgramadaOtro->modulo->hora_termino ?? '-';
+                    $nombreDocente = $claseProgramadaOtro->asignatura?->profesor?->name ?? 'Docente programado';
+                    $nombreAsignatura = $claseProgramadaOtro->asignatura?->nombre_asignatura ?? 'Clase regular';
+                    $horaInicio = $claseProgramadaOtro->modulo?->hora_inicio ?? '-';
+                    $horaTermino = $claseProgramadaOtro->modulo?->hora_termino ?? '-';
 
                     return response()->json([
                         'tipo' => 'clase_programada_otro_docente',
+                        'id_espacio' => $espacio->id_espacio,
                         'mensaje' => "Esta sala tiene una clase programada de {$nombreDocente} ({$nombreAsignatura}) en el bloque {$horaInicio} - {$horaTermino}, pero el docente aún no ha asistido.",
                         'espacio_disponible' => false,
                         'clase' => [
@@ -1620,6 +2659,7 @@ class PlanoDigitalController extends Controller
                 // El espacio está disponible para crear una nueva reserva
                 return response()->json([
                     'tipo' => 'nueva_reserva',
+                    'id_espacio' => $espacio->id_espacio,
                     'mensaje' => 'Espacio disponible para reservar',
                     'espacio_disponible' => true
                 ]);
@@ -1699,19 +2739,74 @@ class PlanoDigitalController extends Controller
                 }
 
                 // 2. Buscar si el usuario que escanea tiene planificación en este bloque (margen de 15 min)
-                $planificacionScanner = Planificacion_Asignatura::whereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [str_replace(['-', ' '], '', $idEspacio)])
-                    ->whereHas('asignatura', function ($q) use ($runUsuario) {
-                        $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
-                    })
-                    ->whereHas('modulo', function ($q) use ($diaActual, $horaActualStr, $horaActual) {
-                        $q
-                            ->where('dia', $diaActual)
-                            ->where('hora_inicio', '<=', $horaActual->copy()->addMinutes(15)->toTimeString())
-                            ->where('hora_termino', '>=', $horaActualStr);
-                    })
-                    ->first();
+                $periodoScanner = SemesterHelper::getCurrentPeriod();
+                $planificacionScanner = SemesterHelper::estaProgramacionAcademicaVigente($horaActual, $periodoScanner)
+                    ? Planificacion_Asignatura::whereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [str_replace(['-', ' '], '', $idEspacio)])
+                        ->whereHas('horario', function ($q) use ($periodoScanner) {
+                            $q->where('periodo', $periodoScanner);
+                        })
+                        ->whereHas('asignatura', function ($q) use ($runUsuario) {
+                            $q->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
+                        })
+                        ->whereHas('modulo', function ($q) use ($diaActual, $horaActualStr, $horaActual) {
+                            $q
+                                ->where('dia', $diaActual)
+                                ->where('hora_inicio', '<=', $horaActual->copy()->addMinutes(15)->toTimeString())
+                                ->where('hora_termino', '>=', $horaActualStr);
+                        })
+                        ->first()
+                    : null;
 
-                if ($planificacionScanner || $esReservaAntigua) {
+                if (!$planificacionScanner) {
+                    // Buscar también en PlanificacionProfesorColaborador
+                    $planificacionScanner = PlanificacionProfesorColaborador::whereRaw("REPLACE(REPLACE(id_espacio, '-', ''), ' ', '') = ?", [str_replace(['-', ' '], '', $idEspacio)])
+                        ->whereHas('profesorColaborador', function ($q) use ($runUsuario) {
+                            $q->where('estado', 'activo')
+                              ->where('fecha_inicio', '<=', Carbon::today()->toDateString())
+                              ->where('fecha_termino', '>=', Carbon::today()->toDateString())
+                              ->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor_colaborador, '.', ''), '-', ''), ' ', '') = ?", [$runUsuario]);
+                        })
+                        ->whereHas('modulo', function ($q) use ($diaActual, $horaActualStr, $horaActual) {
+                            $q
+                                ->where('dia', $diaActual)
+                                ->where('hora_inicio', '<=', $horaActual->copy()->addMinutes(15)->toTimeString())
+                                ->where('hora_termino', '>=', $horaActualStr);
+                        })
+                        ->first();
+                }
+
+                // Si la reserva activa en la sala ya superó su hora de término prevista, considerarla stale
+                if ($reservaOcupante && $reservaOcupante->hora_salida && $reservaOcupante->hora_salida < $horaActualStr) {
+                    $esReservaAntigua = true;
+                }
+
+                // Si la reserva ocupante en el espacio es del mismo docente y el docente tiene clase ahora,
+                // O si la reserva ocupante ya expiró y el docente tiene clase ahora:
+                // Auto-finalizar la sesión anterior y dejar disponible el espacio sin mostrar alerta de sala ocupada
+                $runOcupanteNorm = $reservaOcupante ? str_replace(['.', '-', ' '], '', $reservaOcupante->run_profesor ?? '') : '';
+                $runScannerNorm = str_replace(['.', '-', ' '], '', $runUsuario);
+                $esMismoDocente = ($runOcupanteNorm !== '' && $runOcupanteNorm === $runScannerNorm);
+
+                if ($reservaOcupante && ($esMismoDocente || $esReservaAntigua) && ($tieneClaseAhora || $planificacionScanner)) {
+                    $reservaOcupante->estado = 'finalizada';
+                    if (!$reservaOcupante->hora_salida || $esReservaAntigua) {
+                        $reservaOcupante->hora_salida = $horaActualStr;
+                    }
+                    $reservaOcupante->observaciones = trim(($reservaOcupante->observaciones ?? '') . ' | Auto-finalizada al iniciar nueva clase');
+                    $reservaOcupante->save();
+
+                    $espacio->estado = 'Disponible';
+                    $espacio->save();
+
+                    return response()->json([
+                        'tipo' => 'nueva_reserva',
+                        'id_espacio' => $espacio->id_espacio,
+                        'mensaje' => 'Espacio disponible para reservar',
+                        'espacio_disponible' => true
+                    ]);
+                }
+
+                if ($planificacionScanner || $tieneClaseAhora || $esReservaAntigua) {
                     $puedeForzarCierre = true;
                 } else {
                     // También verificar reservas programadas del scanner (margen de 15 min)
@@ -1726,7 +2821,8 @@ class PlanoDigitalController extends Controller
 
                     if ($reservaProgramadaScanner) {
                         // Verificar margen de 15 minutos para la reserva programada
-                        $horarioModulos = $this->obtenerMapaHorariosModulos();
+                        $diaActualNormalizado = ModulosHelper::normalizarDia(Carbon::now()->locale('es')->isoFormat('dddd'));
+                        $horarioModulos = ModulosHelper::getHorariosModulos()[$diaActualNormalizado] ?? [];
                         $horaInicioMod = $horarioModulos[$reservaProgramadaScanner->modulo_inicio]['inicio'] ?? null;
                         
                         if ($horaInicioMod) {
@@ -1741,6 +2837,7 @@ class PlanoDigitalController extends Controller
 
                 return response()->json([
                     'tipo' => 'espacio_ocupado',
+                    'id_espacio' => $espacio->id_espacio,
                     'mensaje' => $mensaje,
                     'espacio_disponible' => false,
                     'ocupante' => $informacionOcupante,
@@ -1755,7 +2852,6 @@ class PlanoDigitalController extends Controller
                 'errores' => $e->errors()
             ], 422);
         } catch (\Exception $e) {
-            \Log::error('Error al verificar estado del espacio y reserva: ' . $e->getMessage());
             return response()->json([
                 'tipo' => 'error',
                 'mensaje' => 'Error al verificar estado del espacio y reserva: ' . $e->getMessage()
@@ -1769,19 +2865,20 @@ class PlanoDigitalController extends Controller
     public function procesarPrimeraLectura($run)
     {
         try {
-            $run = $this->normalizeRun($run);
+            $runRaw = (string) $run;
+            $run = $this->normalizeRun($runRaw);
+            $runLimpio = strtoupper(preg_replace('/[^0-9Kk]/', '', $runRaw));
+            $runSinDv = strlen($runLimpio) > 7 ? substr($runLimpio, 0, -1) : $run;
             $this->establecerContextoTenant();
 
-            // 1. Intentar verificar como Profesor
-            $profesor = Profesor::select('run_profesor', 'name', 'email', 'celular', 'tipo_profesor')
-                ->where('run_profesor', $run)
-                ->first();
+            // 1. Intentar verificar como Profesor (tenant actual o cross-tenant, soportando RUN con o sin DV)
+            $profesor = Profesor::buscarProfesor($runRaw);
 
             if ($profesor) {
                 // Es profesor - verificar clases programadas inmediatamente
                 $horaActual = now()->format('H:i:s');
                 $diaActual = now()->dayOfWeek;
-                $clasesResponse = $this->verificarClasesProgramadas($run, $horaActual, $diaActual);
+                $clasesResponse = $this->verificarClasesProgramadas($profesor->run_profesor, $horaActual, $diaActual);
                 $clasesInfo = $clasesResponse instanceof \Illuminate\Http\JsonResponse 
                     ? $clasesResponse->getData(true) 
                     : (is_array($clasesResponse) ? $clasesResponse : []);
@@ -1802,10 +2899,17 @@ class PlanoDigitalController extends Controller
                 ]);
             }
 
-            // 2. Intentar verificar como Solicitante Registrado (BD tenant)
+            // 2. Intentar verificar como Solicitante Registrado (BD tenant, soportando RUN con o sin DV)
             $solicitante = Solicitante::on('tenant')
-                ->where('run_solicitante', $run)
                 ->where('activo', true)
+                ->where(function ($q) use ($run, $runLimpio, $runSinDv) {
+                    $q->where('run_solicitante', $run)
+                      ->orWhere('run_solicitante', $runLimpio)
+                      ->orWhere('run_solicitante', $runSinDv)
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$run])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                })
                 ->first();
 
             if ($solicitante) {
@@ -1833,7 +2937,6 @@ class PlanoDigitalController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            \Log::error('Error en procesarPrimeraLectura: ' . $e->getMessage());
             return response()->json([
                 'verificado' => false,
                 'mensaje' => 'Error al procesar la lectura: ' . $e->getMessage()
@@ -1847,15 +2950,16 @@ class PlanoDigitalController extends Controller
     public function verificarUsuario($run)
     {
         try {
-            $run = $this->normalizeRun($run);
+            $runRaw = (string) $run;
+            $run = $this->normalizeRun($runRaw);
+            $runLimpio = strtoupper(preg_replace('/[^0-9Kk]/', '', $runRaw));
+            $runSinDv = strlen($runLimpio) > 7 ? substr($runLimpio, 0, -1) : $run;
             // Establecer contexto del tenant desde el request
 
             $this->establecerContextoTenant();
 
-            // CASO 1: Verificar si es profesor registrado
-            $profesor = Profesor::select('run_profesor', 'name', 'email', 'celular', 'tipo_profesor')
-                ->where('run_profesor', $run)
-                ->first();
+            // CASO 1: Verificar si es profesor registrado (tenant actual o cross-tenant, soportando RUN con o sin DV)
+            $profesor = Profesor::buscarProfesor($runRaw);
 
             if ($profesor) {
                 return response()->json([
@@ -1872,10 +2976,17 @@ class PlanoDigitalController extends Controller
                 ]);
             }
 
-            // CASO 2: Verificar si es solicitante registrado (BD tenant)
+            // CASO 2: Verificar si es solicitante registrado (BD tenant, soportando RUN con o sin DV)
             $solicitante = Solicitante::on('tenant')
-                ->where('run_solicitante', $run)
                 ->where('activo', true)
+                ->where(function ($q) use ($run, $runLimpio, $runSinDv) {
+                    $q->where('run_solicitante', $run)
+                      ->orWhere('run_solicitante', $runLimpio)
+                      ->orWhere('run_solicitante', $runSinDv)
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$run])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_solicitante, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                })
                 ->first();
 
             if ($solicitante) {
@@ -1901,7 +3012,6 @@ class PlanoDigitalController extends Controller
                 'requiere_registro' => true
             ]);
         } catch (\Exception $e) {
-            \Log::error('Error al verificar usuario: ' . $e->getMessage());
             return response()->json([
                 'verificado' => false,
                 'mensaje' => 'Error al verificar usuario: ' . $e->getMessage()
@@ -1918,8 +3028,15 @@ class PlanoDigitalController extends Controller
             // Establecer contexto del tenant desde el request
             $this->establecerContextoTenant();
 
-            $espacio = Espacio::with(['piso.facultad.sede'])
-                ->where('id_espacio', $idEspacio)
+            $idEspacioNorm = $this->normalizeEspacioId($idEspacio);
+            $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($idEspacioNorm);
+            $espacio = Espacio::withoutGlobalScopes()
+                ->with(['piso.facultad.sede'])
+                ->where(function ($q) use ($idEspacio, $idEspacioNorm, $espaciosEquiv) {
+                    $q->where('id_espacio', $idEspacio)
+                      ->orWhere('id_espacio', $idEspacioNorm)
+                      ->orWhereIn('id_espacio', $espaciosEquiv);
+                })
                 ->first();
 
             if (!$espacio) {
@@ -1941,14 +3058,13 @@ class PlanoDigitalController extends Controller
                     'tipo' => $espacio->tipo_espacio,
                     'puestos' => $espacio->puestos_disponibles,
                     'estado' => $espacio->estado,
-                    'piso' => $espacio->piso->numero_piso,
-                    'facultad' => $espacio->piso->facultad->nombre_facultad,
-                    'sede' => $espacio->piso->facultad->sede->nombre_sede
+                    'piso' => $espacio->piso?->numero_piso,
+                    'facultad' => $espacio->piso?->facultad?->nombre_facultad,
+                    'sede' => $espacio->piso?->facultad?->sede?->nombre_sede
                 ],
                 'mensaje' => $disponible ? 'Espacio disponible' : 'Espacio no disponible'
             ]);
         } catch (\Exception $e) {
-            \Log::error('Error al verificar espacio: ' . $e->getMessage());
             return response()->json([
                 'verificado' => false,
                 'mensaje' => 'Error al verificar espacio: ' . $e->getMessage()
@@ -1985,24 +3101,127 @@ class PlanoDigitalController extends Controller
             ];
 
             $nombreDia = $diasSemana[$diaActual] ?? 'lunes';
+            $diaNormalizado = ModulosHelper::normalizarDia($nombreDia);
+            $diasPosibles = array_values(array_unique([$nombreDia, $diaNormalizado]));
 
             // Obtener período actual
             $periodo = SemesterHelper::getCurrentPeriod();
+            $runLimpio = strtoupper(preg_replace('/[^0-9Kk]/', '', $run));
+            $runSinDv = strlen($runLimpio) > 1 ? substr($runLimpio, 0, -1) : $runLimpio;
 
+            // Buscar planificaciones del profesor para el día actual solo si la programación académica está vigente
+            $planificaciones = SemesterHelper::estaProgramacionAcademicaVigente(null, $periodo)
+                ? Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
+                    ->where(function ($qPrincipal) use ($run, $runLimpio, $runSinDv) {
+                        $qPrincipal->whereHas('asignatura', function ($query) use ($run, $runLimpio, $runSinDv) {
+                            $query->where('run_profesor', $run)
+                                  ->orWhere('run_profesor', $runLimpio)
+                                  ->orWhere('run_profesor', $runSinDv)
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        })->orWhereHas('horario', function ($query) use ($run, $runLimpio, $runSinDv) {
+                            $query->where('run_profesor', $run)
+                                  ->orWhere('run_profesor', $runLimpio)
+                                  ->orWhere('run_profesor', $runSinDv)
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                                  ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                        });
+                    })
+                    ->whereHas('modulo', function ($query) use ($diasPosibles) {
+                        $query->whereIn('dia', $diasPosibles);
+                    })
+                    ->where(function ($query) use ($periodo) {
+                        $query->whereHas('horario', function ($hq) use ($periodo) {
+                            $hq->where('periodo', $periodo);
+                        })->orDoesntHave('horario');
+                    })
+                    ->get()
+                : collect();
 
-            // Buscar planificaciones del profesor para el día actual
-            $planificaciones = Planificacion_Asignatura::with(['asignatura', 'modulo', 'espacio'])
-                ->whereHas('asignatura', function ($query) use ($run) {
-                    $runLimpio = str_replace(['.', '-', ' '], '', $run);
-                    $query->whereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio]);
-                })
-                ->whereHas('modulo', function ($query) use ($nombreDia) {
-                    $query->where('dia', $nombreDia);
-                })
-                ->whereHas('horario', function ($query) use ($periodo) {
-                    $query->where('periodo', $periodo);
+            // Incluir también clases reagendadas / en recuperación para el día de hoy
+            $hoyStr = Carbon::today()->toDateString();
+            $recuperacionesHoy = \App\Models\RecuperacionClase::with(['asignatura', 'moduloReagendado', 'espacioReagendado', 'espacio'])
+                ->whereIn('estado', ['reagendada', 'pendiente'])
+                ->whereDate('fecha_reagendada', $hoyStr)
+                ->where(function ($q) use ($run, $runLimpio, $runSinDv) {
+                    $q->where('run_profesor', $run)
+                      ->orWhere('run_profesor', $runLimpio)
+                      ->orWhere('run_profesor', $runSinDv)
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                    if ($runSinDv) {
+                        $q->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') LIKE ?", [$runSinDv . '%']);
+                    }
+                    if ($runLimpio) {
+                        $q->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') LIKE ?", [$runLimpio . '%']);
+                    }
                 })
                 ->get();
+
+            $prefijosDias = [0 => 'DO', 1 => 'LU', 2 => 'MA', 3 => 'MI', 4 => 'JU', 5 => 'VI', 6 => 'SA'];
+            $prefijoDiaActual = $prefijosDias[Carbon::today()->dayOfWeek] ?? 'LU';
+
+            foreach ($recuperacionesHoy as $recItem) {
+                $espObj = $recItem->espacioReagendado ?: $recItem->espacio;
+                if (!$espObj || !$recItem->asignatura) {
+                    continue;
+                }
+                $modulosRaw = explode(',', (string) ($recItem->id_modulo_reagendado ?: $recItem->id_modulo_original));
+                foreach ($modulosRaw as $mRaw) {
+                    $mTrim = trim($mRaw);
+                    if ($mTrim === '') continue;
+                    $modObj = \App\Models\Modulo::find($mTrim);
+                    if (!$modObj && is_numeric($mTrim)) {
+                        $modObj = \App\Models\Modulo::find("{$prefijoDiaActual}.{$mTrim}");
+                    }
+                    if ($modObj) {
+                        $planificaciones->push((object) [
+                            'id_asignatura' => $recItem->id_asignatura,
+                            'id_espacio'    => $espObj->id_espacio,
+                            'id_modulo'     => $modObj->id_modulo,
+                            'asignatura'    => $recItem->asignatura,
+                            'modulo'        => $modObj,
+                            'espacio'       => $espObj,
+                            'es_recuperacion' => true,
+                        ]);
+                    }
+                }
+            }
+
+            // También consultar ClaseNoRealizada para hoy
+            $cnrsHoy = \App\Models\ClaseNoRealizada::with(['asignatura', 'modulo', 'espacio'])
+                ->whereDate('fecha_clase', $hoyStr)
+                ->where(function ($q) {
+                    $q->whereIn('estado', ['pendiente', 'recuperada', 'programada'])
+                      ->orWhere('observaciones', 'LIKE', '%Reagendada%');
+                })
+                ->where(function ($q) use ($run, $runLimpio, $runSinDv) {
+                    $q->where('run_profesor', $run)
+                      ->orWhere('run_profesor', $runLimpio)
+                      ->orWhere('run_profesor', $runSinDv)
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runLimpio])
+                      ->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') = ?", [$runSinDv]);
+                    if ($runSinDv) {
+                        $q->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') LIKE ?", [$runSinDv . '%']);
+                    }
+                    if ($runLimpio) {
+                        $q->orWhereRaw("REPLACE(REPLACE(REPLACE(run_profesor, '.', ''), '-', ''), ' ', '') LIKE ?", [$runLimpio . '%']);
+                    }
+                })
+                ->get();
+            foreach ($cnrsHoy as $cnrItem) {
+                if ($cnrItem->modulo && $cnrItem->asignatura && $cnrItem->espacio) {
+                    $planificaciones->push((object) [
+                        'id_asignatura' => $cnrItem->id_asignatura,
+                        'id_espacio'    => $cnrItem->id_espacio,
+                        'id_modulo'     => $cnrItem->id_modulo,
+                        'asignatura'    => $cnrItem->asignatura,
+                        'modulo'        => $cnrItem->modulo,
+                        'espacio'       => $cnrItem->espacio,
+                        'es_recuperacion' => true,
+                    ]);
+                }
+            }
 
 
 
@@ -2101,7 +3320,6 @@ class PlanoDigitalController extends Controller
                 'secuencias_modulos' => $clasesConModulosConsecutivos
             ]);
         } catch (\Exception $e) {
-            \Log::error('Error al verificar clases programadas: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
                 'mensaje' => 'Error al verificar clases: ' . $e->getMessage()
@@ -2122,9 +3340,9 @@ class PlanoDigitalController extends Controller
                 return response()->json([
                     'success' => true,
                     'tipo' => 'profesor',
-                    'nombre' => $profesor->nombre_profesor,
+                    'nombre' => $profesor->name ?? $profesor->nombre_profesor,
                     'run' => $profesor->run_profesor,
-                    'email' => $profesor->email_profesor ?? null
+                    'email' => $profesor->email ?? $profesor->email_profesor ?? null
                 ]);
             }
 
@@ -2147,7 +3365,6 @@ class PlanoDigitalController extends Controller
                 'message' => 'Usuario no encontrado'
             ], 404);
         } catch (\Exception $e) {
-            \Log::error('Error al buscar usuario por QR: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
                 'message' => 'Error al buscar usuario'
@@ -2296,6 +3513,7 @@ class PlanoDigitalController extends Controller
                     $asistentes->count()
                 );
                 $reservaNueva->save();
+                $this->enviarCorreoReserva($reservaNueva);
 
                 // Registrar asistencia de todos los escaneados (incluye responsable)
                 foreach ($asistentes as $asistente) {
@@ -2363,10 +3581,6 @@ class PlanoDigitalController extends Controller
                 'errors' => $e->errors()
             ], 422);
         } catch (\Exception $e) {
-            \Log::error('Error al registrar asistencia en sala de estudio: ' . $e->getMessage(), [
-                'trace' => $e->getTraceAsString()
-            ]);
-
             return response()->json([
                 'success' => false,
                 'message' => 'Error al registrar asistencia: ' . $e->getMessage()
@@ -2389,11 +3603,8 @@ class PlanoDigitalController extends Controller
                 'id_espacio' => 'required|string'
             ]);
 
-            $idEspacio = $request->input('id_espacio');
-
-            // Buscar el espacio
-            $espacio = Espacio::where('id_espacio', $idEspacio)->first();
-
+            // Buscar el espacio con soporte para alias y scopes
+            $espacio = \App\Helpers\EspacioAliasHelper::buscarEspacio($request->input('id_espacio'));
             if (!$espacio) {
                 return response()->json([
                     'success' => false,
@@ -2401,8 +3612,11 @@ class PlanoDigitalController extends Controller
                 ], 404);
             }
 
+            $idEspacio = $espacio->id_espacio;
+            $espaciosEquiv = \App\Helpers\EspacioAliasHelper::obtenerEquivalentes($idEspacio);
+
             // Obtener la reserva activa actual en este espacio
-            $reservaActiva = Reserva::where('id_espacio', $idEspacio)
+            $reservaActiva = Reserva::whereIn('id_espacio', $espaciosEquiv)
                 ->where('estado', 'activa')
                 ->where('fecha_reserva', Carbon::today())
                 ->first();
@@ -2428,7 +3642,6 @@ class PlanoDigitalController extends Controller
                 ]
             ]);
         } catch (\Exception $e) {
-            \Log::error('Error en obtenerInfoEspacioParaDesocupar: ' . $e->getMessage());
             return response()->json([
                 'success' => false,
                 'mensaje' => 'Error al obtener información del espacio'
@@ -2441,35 +3654,25 @@ class PlanoDigitalController extends Controller
      */
     private function enviarCorreoReserva(Reserva $reserva): void
     {
-        try {
-            $reserva->load(['profesor', 'solicitante', 'espacio', 'asignatura']);
-            $email = $this->resolverEmailReserva($reserva);
-            if ($email) {
-                Mail::to($email)->send(new ConfirmacionReserva($reserva));
-            }
-        } catch (\Exception $e) {
-            Log::error('Error al enviar correo de confirmación de reserva: ' . $e->getMessage(), [
-                'id_reserva' => $reserva->id_reserva,
-            ]);
-        }
+        app(\App\Services\ReservaService::class)->enviarCorreoReserva($reserva);
     }
 
     /**
-     * Envía el correo de confirmación de devolución al profesor o solicitante.
+     * Envía el correo de confirmación de devolución al profesor o solicitante en background tras responder al cliente.
      */
     private function enviarCorreoDevolucion(Reserva $reserva): void
     {
-        try {
-            $reserva->load(['profesor', 'solicitante', 'espacio', 'asignatura']);
-            $email = $this->resolverEmailReserva($reserva);
-            if ($email) {
-                Mail::to($email)->send(new ConfirmacionDevolucion($reserva));
+        dispatch(function () use ($reserva) {
+            try {
+                $reserva->load(['profesor', 'solicitante', 'espacio', 'asignatura']);
+                $email = app(\App\Services\ReservaService::class)->resolverEmailReserva($reserva) ?: $this->resolverEmailReserva($reserva);
+                if ($email) {
+                    Mail::to($email)->send(new ConfirmacionDevolucion($reserva));
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("⚠️ No se pudo enviar correo de devolución para reserva {$reserva->id_reserva}: " . $e->getMessage());
             }
-        } catch (\Exception $e) {
-            Log::error('Error al enviar correo de confirmación de devolución: ' . $e->getMessage(), [
-                'id_reserva' => $reserva->id_reserva,
-            ]);
-        }
+        })->afterResponse();
     }
 
     /**
@@ -2491,50 +3694,51 @@ class PlanoDigitalController extends Controller
      */
     private function establecerContextoTenant()
     {
-        $tenantId = tenant_id() ?? session('tenant_id') ?? null;
+        if (Tenant::current()) {
+            return;
+        }
 
-        if (!$tenantId) {
-            $host = request()->getHost();
-            $tenant = Tenant::where('domain', $host)
-                ->orWhere('domain', 'LIKE', '%' . $host . '%')
-                ->first();
-
+        // 1. Detectar sede desde parámetro de request o header
+        $sede = request('sede_id') ?? request('sede') ?? request()->header('X-Sede-ID');
+        if ($sede) {
+            $tenant = Tenant::where('sede_id', strtoupper($sede))->orWhere('domain', strtolower($sede))->first();
             if ($tenant) {
                 $tenant->makeCurrent();
-
+                return;
             }
-        } elseif (session()->has('tenant_id')) {
-            $tenant = Tenant::find(session('tenant_id'));
+        }
+
+        // 2. Detectar sede desde prefijo de id_espacio (CCP-, TH-, LA-, CH-, CT-)
+        $idEspacio = request('id_espacio') ?? request('espacio');
+        if ($idEspacio && preg_match('/^(CCP|TH|LA|CH|CT)(?:[-_]|\d)/i', $idEspacio, $mPref)) {
+            $tenant = Tenant::where('sede_id', strtoupper($mPref[1]))->first();
             if ($tenant) {
                 $tenant->makeCurrent();
-
+                return;
             }
+        }
+
+        $tenantId = tenant_id() ?? (request()->hasSession() ? session('tenant_id') : null);
+        if ($tenantId) {
+            $tenant = Tenant::find($tenantId);
+            if ($tenant) {
+                $tenant->makeCurrent();
+                return;
+            }
+        }
+
+        $host = request()->getHost();
+        $subdomain = explode('.', $host)[0] ?? $host;
+        $tenant = Tenant::where('domain', $host)
+            ->orWhere('domain', $subdomain)
+            ->orWhere('domain', 'LIKE', '%' . $host . '%')
+            ->first();
+
+        if ($tenant) {
+            $tenant->makeCurrent();
         }
     }
 
-    /**
-     * Obtener mapa de horarios de módulos (número → inicio/fin)
-     * Horarios estándar de la institución.
-     */
-    private function obtenerMapaHorariosModulos(): array
-    {
-        return [
-            1 => ['inicio' => '08:10:00', 'fin' => '08:55:00'],
-            2 => ['inicio' => '08:55:00', 'fin' => '09:40:00'],
-            3 => ['inicio' => '09:55:00', 'fin' => '10:40:00'],
-            4 => ['inicio' => '10:40:00', 'fin' => '11:25:00'],
-            5 => ['inicio' => '11:35:00', 'fin' => '12:20:00'],
-            6 => ['inicio' => '12:20:00', 'fin' => '13:05:00'],
-            7 => ['inicio' => '13:30:00', 'fin' => '14:15:00'],
-            8 => ['inicio' => '14:15:00', 'fin' => '15:00:00'],
-            9 => ['inicio' => '15:15:00', 'fin' => '16:00:00'],
-            10 => ['inicio' => '16:00:00', 'fin' => '16:45:00'],
-            11 => ['inicio' => '16:55:00', 'fin' => '17:40:00'],
-            12 => ['inicio' => '17:40:00', 'fin' => '18:25:00'],
-            13 => ['inicio' => '18:30:00', 'fin' => '19:15:00'],
-            14 => ['inicio' => '19:15:00', 'fin' => '20:00:00'],
-        ];
-    }
 
     /**
      * Limpiar el caché de estados de espacios para el tenant actual
@@ -2544,41 +3748,53 @@ class PlanoDigitalController extends Controller
         try {
             $tenantId = Tenant::current()?->id ?? 'default';
             \Illuminate\Support\Facades\Cache::forget("estados_espacios_{$tenantId}");
-            Log::info("Caché de estados de espacios limpiado para tenant: {$tenantId}");
         } catch (\Exception $e) {
-            Log::error('Error al limpiar caché de estados: ' . $e->getMessage());
         }
     }
 
     /**
-     * Normalizar el ID del espacio para soportar diferentes formatos de escaneo.
-     * Ej: "LA-1" o "LA1" en la sede "CH" se normalizará a "CH-LA1"
+     * Normalizar el ID del espacio usando el helper centralizado
      */
     private function normalizeEspacioId(?string $idEspacio): ?string
     {
-        if (empty($idEspacio)) {
-            return $idEspacio;
+        return !empty($idEspacio) ? \App\Helpers\EspacioAliasHelper::normalizar($idEspacio) : $idEspacio;
+    }
+
+    /**
+     * Determina si un registro de ClaseNoRealizada corresponde a una clase cuya reserva ya fue finalizada.
+     */
+    private function claseNoRealizadaFueFinalizada(ClaseNoRealizada $clase, $reservasFinalizadas): bool
+    {
+        if ($reservasFinalizadas->isEmpty()) {
+            return false;
         }
 
-        // Convertir a mayúsculas y quitar espacios
-        $idEspacio = strtoupper(trim(str_replace(' ', '', $idEspacio)));
+        $numModClase = ModulosHelper::getNumeroModulo($clase->id_modulo ?? null);
 
-        // Obtener el prefijo del tenant actual (ej: "CH", "LA", "CT", "TH")
-        $tenant = Tenant::current();
-        if (!$tenant) {
-            return $idEspacio;
+        foreach ($reservasFinalizadas as $r) {
+            $mismaAsignatura = $r->id_asignatura && !empty($clase->id_asignatura) && $r->id_asignatura == $clase->id_asignatura;
+            $mismoProfesor = $clase->run_profesor && $r->run_profesor && $this->normalizeRun($clase->run_profesor) === $this->normalizeRun($r->run_profesor);
+
+            if (!$mismaAsignatura && !$mismoProfesor) {
+                continue;
+            }
+
+            if ($numModClase !== null && $r->modulo_inicio !== null && $r->modulo_fin !== null) {
+                if ($numModClase >= (int) $r->modulo_inicio && $numModClase <= (int) $r->modulo_fin) {
+                    return true;
+                }
+                continue;
+            }
+
+            if ((bool) $r->clase_finalizada_anticipadamente) {
+                return true;
+            }
+
+            if ($clase->modulo && $r->hora_salida && $r->hora_salida > $clase->modulo->hora_inicio) {
+                return true;
+            }
         }
-        $prefix = strtoupper($tenant->prefijo_espacios ?: $tenant->domain);
 
-        // Remover todos los guiones temporalmente para unificar el formato
-        $normalizedInput = str_replace('-', '', $idEspacio);
-
-        // Si el código normalizado comienza con el prefijo del tenant, lo removemos para obtener el "core"
-        if (strpos($normalizedInput, $prefix) === 0) {
-            $normalizedInput = substr($normalizedInput, strlen($prefix));
-        }
-
-        // El ID final en base de datos tiene la estructura: PREFIX-CORE
-        return $prefix . '-' . $normalizedInput;
+        return false;
     }
 }

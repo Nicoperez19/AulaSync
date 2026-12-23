@@ -18,8 +18,9 @@ document.addEventListener('DOMContentLoaded', function() {
     console.log('🚀 Inicializando Panel de Administración...');
     
     // Verificar que las funciones principales existan
+    // En vistas donde no se usa el lector de código QR, qrInputManager es opcional
     if (typeof qrInputManager === 'undefined') {
-        console.warn('⚠️ qrInputManager no está disponible');
+        window.qrInputManager = window.qrInputManager || null;
     }
     
     if (typeof Swal === 'undefined') {
@@ -48,7 +49,7 @@ function abrirModalAgregarReserva() {
     const modal = document.getElementById('modal-agregar-reserva');
     if (modal) {
         modal.classList.remove('hidden');
-        qrInputManager.desactivarTodosLosInputs();
+        if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.desactivarTodosLosInputs(); }
         
         // Cargar datos iniciales
         cargarEspaciosDisponibles();
@@ -84,7 +85,7 @@ function cerrarModalAgregarReserva() {
         limpiarFormularioAgregarReserva();
         
         setTimeout(() => {
-            qrInputManager.restaurarInputActivo();
+            if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.restaurarInputActivo(); }
         }, 200);
     }
 }
@@ -94,7 +95,7 @@ function abrirModalEditar() {
     const modal = document.getElementById('modal-editar');
     if (modal) {
         modal.classList.remove('hidden');
-        qrInputManager.desactivarTodosLosInputs();
+        if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.desactivarTodosLosInputs(); }
         
         console.log('✅ Modal editar abierto');
     }
@@ -107,7 +108,7 @@ function cerrarModalEditar() {
         modal.classList.add('hidden');
         
         setTimeout(() => {
-            qrInputManager.restaurarInputActivo();
+            if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.restaurarInputActivo(); }
         }, 200);
     }
 }
@@ -119,8 +120,8 @@ async function confirmarVaciarReservas() {
         text: 'Esta acción finalizará TODAS las reservas activas y liberará todos los espacios ocupados.',
         icon: 'warning',
         showCancelButton: true,
-        confirmButtonColor: '#d33',
-        cancelButtonColor: '#3085d6',
+        confirmButtonColor: '#D12420',
+        cancelButtonColor: '#8D8D8D',
         confirmButtonText: 'Sí, vaciar todo',
         cancelButtonText: 'Cancelar'
     });
@@ -399,7 +400,7 @@ function abrirModalEditarReservas() {
     const modal = document.getElementById('modal-editar-reservas');
     if (modal) {
         modal.classList.remove('hidden');
-        qrInputManager.desactivarTodosLosInputs();
+        if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.desactivarTodosLosInputs(); }
         
         cargarReservas();
         console.log('✅ Modal editar reservas abierto');
@@ -413,13 +414,16 @@ function cerrarModalEditarReservas() {
         modal.classList.add('hidden');
         
         setTimeout(() => {
-            qrInputManager.restaurarInputActivo();
+            if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.restaurarInputActivo(); }
         }, 200);
     }
 }
 
 // Cargar reservas en la tabla
 async function cargarReservas() {
+    const modal = document.getElementById('modal-editar-reservas');
+    if (!modal) return;
+
     try {
         const tbody = document.getElementById('tabla-reservas-body');
         tbody.innerHTML = '<tr><td colspan="7" class="px-6 py-4 text-center text-gray-500">Cargando reservas...</td></tr>';
@@ -441,6 +445,9 @@ async function cargarReservas() {
 
 // Mostrar reservas en la tabla
 function mostrarReservasEnTabla(reservas) {
+    const modal = document.getElementById('modal-editar-reservas');
+    if (!modal) return;
+
     const tbody = document.getElementById('tabla-reservas-body');
     
     if (reservas.length === 0) {
@@ -540,7 +547,7 @@ function abrirModalEditarEspacios() {
     const modal = document.getElementById('modal-editar-espacios');
     if (modal) {
         modal.classList.remove('hidden');
-        qrInputManager.desactivarTodosLosInputs();
+        if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.desactivarTodosLosInputs(); }
         
         cargarEspacios();
         console.log('✅ Modal editar espacios abierto');
@@ -554,13 +561,16 @@ function cerrarModalEditarEspacios() {
         modal.classList.add('hidden');
         
         setTimeout(() => {
-            qrInputManager.restaurarInputActivo();
+            if (typeof qrInputManager !== 'undefined' && qrInputManager) { qrInputManager.restaurarInputActivo(); }
         }, 200);
     }
 }
 
 // Cargar espacios en la tabla
 async function cargarEspacios() {
+    const modal = document.getElementById('modal-editar-espacios');
+    if (!modal) return;
+
     try {
         const tbody = document.getElementById('tabla-espacios-body');
         tbody.innerHTML = '<tr><td colspan="7" class="px-6 py-4 text-center text-gray-500">Cargando espacios...</td></tr>';
@@ -582,6 +592,9 @@ async function cargarEspacios() {
 
 // Mostrar espacios en la tabla
 function mostrarEspaciosEnTabla(espacios) {
+    const modal = document.getElementById('modal-editar-espacios');
+    if (!modal) return;
+
     const tbody = document.getElementById('tabla-espacios-body');
     
     if (espacios.length === 0) {

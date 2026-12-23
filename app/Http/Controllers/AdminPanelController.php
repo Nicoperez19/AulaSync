@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ConfirmacionReserva;
 use App\Models\Reserva;
 use App\Models\Espacio;
 use App\Models\Usuario;
@@ -10,6 +11,8 @@ use App\Models\Solicitante;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use App\Helpers\ModulosHelper;
 use Carbon\Carbon;
 
 class AdminPanelController extends Controller
@@ -171,6 +174,7 @@ class AdminPanelController extends Controller
             $reserva = Reserva::create([
                 'run_profesor' => $data['tipo'] === 'profesor' ? $data['run'] : null,
                 'run_solicitante' => $data['tipo'] === 'solicitante' ? $data['run'] : null,
+                'creado_por' => auth()->user() ? auth()->user()->name . ' (' . (auth()->user()->run ?? 'Admin') . ')' : 'Sistema',
                 'codigo_espacio' => $data['espacio'],
                 'fecha' => $data['fecha'],
                 'modulo_inicial' => $data['modulo_inicial'],
@@ -178,8 +182,19 @@ class AdminPanelController extends Controller
                 'estado' => 'activa',
                 'observaciones' => $data['observaciones'] ?? null,
                 'created_at' => now(),
-                'updated_at' => now(),
             ]);
+
+            // Enviar correo de confirmación de reserva si el destinatario tiene email registrado
+            try {
+                $emailDestinatario = $data['correo'] ?? null;
+                if ($emailDestinatario) {
+                    $reserva->load(['profesor', 'solicitante', 'espacio', 'asignatura']);
+                    Mail::to($emailDestinatario)->send(new ConfirmacionReserva($reserva));
+                    Log::info("📧 Correo de confirmación enviado en AdminPanel a: {$emailDestinatario}");
+                }
+            } catch (\Exception $eMail) {
+                Log::error('Error al enviar correo en AdminPanel: ' . $eMail->getMessage());
+            }
 
             // Si la reserva es para hoy y estamos en el horario, ocupar el espacio
             $fechaReserva = Carbon::parse($data['fecha']);
@@ -371,6 +386,14 @@ class AdminPanelController extends Controller
                 'estado' => 'required|in:Disponible,Ocupado,Mantenimiento'
             ]);
 
+            // Mantenimiento exige motivo: se debe usar el flujo de incidencias (quick-actions).
+            if ($request->estado === 'Mantenimiento') {
+                return response()->json([
+                    'success' => false,
+                    'mensaje' => 'Para poner un espacio en Mantenimiento reporta una incidencia con el motivo.'
+                ], 422);
+            }
+
             $espacio = Espacio::where('codigo', $codigoEspacio)->firstOrFail();
             $espacio->estado = $request->estado;
             $espacio->save();
@@ -455,32 +478,14 @@ class AdminPanelController extends Controller
     }
 
     /**
-     * Obtener el módulo actual basado en la hora
+     * Obtener el módulo actual basado en la hora y día
      */
     private function obtenerModuloActual()
     {
-        // Esta función debería obtener el módulo actual basado en los horarios
-        // Por ahora retornamos un valor por defecto
-        $hora = Carbon::now()->hour;
-        
-        // Horarios aproximados (ajustar según sea necesario)
-        if ($hora >= 8 && $hora < 9) return 1;
-        if ($hora >= 9 && $hora < 10) return 2;
-        if ($hora >= 10 && $hora < 11) return 3;
-        if ($hora >= 11 && $hora < 12) return 4;
-        if ($hora >= 12 && $hora < 13) return 5;
-        if ($hora >= 13 && $hora < 14) return 6;
-        if ($hora >= 14 && $hora < 15) return 7;
-        if ($hora >= 15 && $hora < 16) return 8;
-        if ($hora >= 16 && $hora < 17) return 9;
-        if ($hora >= 17 && $hora < 18) return 10;
-        if ($hora >= 18 && $hora < 19) return 11;
-        if ($hora >= 19 && $hora < 20) return 12;
-        if ($hora >= 20 && $hora < 21) return 13;
-        if ($hora >= 21 && $hora < 22) return 14;
-        if ($hora >= 22 && $hora < 23) return 15;
-        if ($hora >= 23 || $hora < 8) return 16;
-        
-        return 1; // Por defecto
+        $now = Carbon::now();
+        $diaNormalizado = ModulosHelper::normalizarDia(
+            strtolower($now->locale('es')->isoFormat('dddd'))
+        );
+        return ModulosHelper::obtenerModuloActual($now->format('H:i:s'), $diaNormalizado);
     }
 }
