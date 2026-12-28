@@ -13,19 +13,6 @@
         </div>
     </x-slot>
 
-    @if (session('status') === 'profile-updated')
-        <script>
-            document.addEventListener('DOMContentLoaded', function () {
-                Swal.fire({
-                    icon: 'success',
-                    title: '¡Perfil actualizado!',
-                    text: 'Los cambios se guardaron correctamente.',
-                    confirmButtonText: 'Aceptar'
-                });
-            });
-        </script>
-    @endif
-
     <div x-data="{ open: false }">
         <div class="p-4 md:p-8">
             <div class="flex flex-col w-full gap-6 mx-auto md:flex-row max-w-7xl">

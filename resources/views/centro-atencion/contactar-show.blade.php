@@ -1,6 +1,6 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col gap-3 pr-6 md:flex-row md:items-center md:justify-between">
+        <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div class="flex items-center gap-3 min-w-0">
                 <div class="p-2 rounded-xl bg-light-cloud-blue shrink-0">
                     <i class="text-2xl text-white fas fa-comments" aria-hidden="true"></i>

@@ -65,6 +65,9 @@ class ConfiguracionTable extends Component
             ->orderBy($this->sortField, $this->sortDirection)
             ->paginate($this->perPage);
 
-        return view('livewire.configuracion-table', compact('configuraciones'));
+        $sedesMap = \App\Models\Sede::pluck('nombre_sede', 'id_sede');
+        $facultadesMap = \App\Models\Facultad::pluck('nombre_facultad', 'id_facultad');
+
+        return view('livewire.configuracion-table', compact('configuraciones', 'sedesMap', 'facultadesMap'));
     }
 }

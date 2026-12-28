@@ -14,7 +14,7 @@
         </div>
     </x-slot>
 
-    <div class="px-6 min-h-[80vh] w-full">
+    <div class="min-h-[80vh] w-full">
         <!-- Indicador de carga inicial -->
         <div id="loadingIndicator" class="fixed inset-0 z-50 flex items-center justify-center bg-white bg-opacity-90">
             <div class="text-center">
@@ -573,14 +573,6 @@
             if (exportBtn) {
                 exportBtn.addEventListener('click', exportarHorarioPDF);
             }
-        });
-    </script>
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            setTimeout(() => {
-                const loading = document.getElementById('loadingIndicator');
-                if (loading) loading.style.display = 'none';
-            }, 500);
         });
     </script>
 </x-app-layout>

@@ -1,6 +1,6 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col gap-2 pr-6 md:flex-row md:items-center md:justify-between">
+        <div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div class="flex items-center gap-3">
                 <div class="p-2 rounded-xl bg-light-cloud-blue">
                     <i class="text-2xl text-white fa-solid fa-user-clock"></i>
@@ -20,7 +20,7 @@
     </x-slot>
 
     <div class="py-6">
-        <div class="mx-auto max-w-7xl sm:px-6 lg:px-8">
+        <div class="mx-auto max-w-7xl">
             <!-- Progress Steps -->
             <div class="mb-8">
                 <div class="flex items-center justify-between max-w-4xl mx-auto h-20">

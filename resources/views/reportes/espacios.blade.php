@@ -13,7 +13,7 @@
         </div>
     </x-slot>
 
-    <div class="px-6 min-h-[80vh]" x-data="{ activeTab: 'resumen' }">
+    <div class="min-h-[80vh]" x-data="{ activeTab: 'resumen' }">
         <!-- KPIs -->
         <div class="grid grid-cols-1 gap-4 mb-6 md:grid-cols-4">
             <div class="flex flex-col justify-between p-3 bg-white rounded-lg shadow border border-gray-100">

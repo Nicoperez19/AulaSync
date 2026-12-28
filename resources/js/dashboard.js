@@ -712,3 +712,23 @@ window.irAControlDocente = irAControlDocente;
 window.irAControlDocentePorEscuela = irAControlDocentePorEscuela;
 window.irAControlDocenteConBusqueda = irAControlDocenteConBusqueda;
 window.initEscuelasChart = initEscuelasChart;
+
+function navegarAControlDocente(extraParams = {}) {
+    const baseUrl = document.getElementById('dashboard-config')?.dataset.controlDocenteRoute || '/clases-no-realizadas';
+    const inicio = document.getElementById('status-fecha-inicio')?.value || '';
+    const fin = document.getElementById('status-fecha-fin')?.value || '';
+    const params = new URLSearchParams();
+
+    Object.entries(extraParams).forEach(([key, val]) => {
+        if (val) params.set(key, val);
+    });
+    if (inicio) params.set('fecha_inicio', inicio);
+    if (fin) params.set('fecha_fin', fin);
+
+    const query = params.toString();
+    window.location.href = query ? `${baseUrl}?${query}` : baseUrl;
+}
+
+window.irAControlDocente = (estado) => navegarAControlDocente({ estado });
+window.irAControlDocentePorEscuela = (escuela, estado = '') => navegarAControlDocente({ escuela, estado });
+window.irAControlDocenteConBusqueda = (search, estado = '') => navegarAControlDocente({ search, estado });

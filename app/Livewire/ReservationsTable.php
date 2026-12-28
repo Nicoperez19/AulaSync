@@ -35,11 +35,6 @@ class ReservationsTable extends Component
         'sortDirection' => ['except' => 'desc'],
     ];
 
-    public function updatingSearch()
-    {
-        $this->resetPage();
-    }
-
     public function updatedSearch()
     {
         $this->resetPage();
@@ -553,19 +548,8 @@ class ReservationsTable extends Component
 
     public function render()
     {
-        // Consulta base sin filtro de tipoEspacio para conteos rápidos por tipo de sala
-        $baseQuerySinEspacio = self::construirQuery(
-            '',
-            $this->tipoSolicitante,
-            $this->fechaInicio,
-            $this->fechaFin,
-            $this->estado,
-            $this->search,
-            false
-        );
-
-        // Consulta completa aplicando todos los filtros seleccionados
-        $reservasQuery = self::construirQuery(
+        // Consulta completa aplicando todos los filtros seleccionados y ordenamiento
+        $todasFiltradas = self::construirQuery(
             $this->tipoEspacio,
             $this->tipoSolicitante,
             $this->fechaInicio,
@@ -573,10 +557,12 @@ class ReservationsTable extends Component
             $this->estado,
             $this->search,
             true
-        )->with(['profesor', 'solicitante', 'espacio.piso.facultad', 'asignatura']);
+        )
+            ->with(['profesor', 'solicitante', 'espacio.piso.facultad', 'asignatura'])
+            ->orderBy($this->sortField, $this->sortDirection)
+            ->orderBy('hora', 'asc')
+            ->get();
 
-        // Colección para el cálculo exacto de KPIs y % de ocupación
-        $todasFiltradas = (clone $reservasQuery)->get();
         $metricas = self::calcularMetricasOcupacion(
             $todasFiltradas,
             $this->tipoEspacio,
@@ -585,18 +571,70 @@ class ReservationsTable extends Component
             $this->tipoSolicitante
         );
 
+        // Conteos por tipo de espacio: en memoria si no hay filtro, o en 1 sola query agrupada si hay filtro
+        $salasClases = 0;
+        $auditorio = 0;
+        $laboratorios = 0;
+        $salasEstudio = 0;
+
+        if (empty($this->tipoEspacio)) {
+            foreach ($todasFiltradas as $r) {
+                $tipo = $r->espacio->tipo_espacio ?? '';
+                if ($tipo === 'Sala de Clases') {
+                    $salasClases++;
+                } elseif ($tipo === 'Auditorio') {
+                    $auditorio++;
+                } elseif (str_starts_with($tipo, 'Laboratorio')) {
+                    $laboratorios++;
+                } elseif ($tipo === 'Sala de Estudio') {
+                    $salasEstudio++;
+                }
+            }
+        } else {
+            $conteosPorTipo = self::construirQuery(
+                '',
+                $this->tipoSolicitante,
+                $this->fechaInicio,
+                $this->fechaFin,
+                $this->estado,
+                $this->search,
+                false
+            )
+                ->join('espacios', 'reservas.id_espacio', '=', 'espacios.id_espacio')
+                ->selectRaw('espacios.tipo_espacio, COUNT(*) as total')
+                ->groupBy('espacios.tipo_espacio')
+                ->pluck('total', 'tipo_espacio');
+
+            foreach ($conteosPorTipo as $tipo => $cnt) {
+                if ($tipo === 'Sala de Clases') {
+                    $salasClases += (int) $cnt;
+                } elseif ($tipo === 'Auditorio') {
+                    $auditorio += (int) $cnt;
+                } elseif (str_starts_with((string) $tipo, 'Laboratorio')) {
+                    $laboratorios += (int) $cnt;
+                } elseif ($tipo === 'Sala de Estudio') {
+                    $salasEstudio += (int) $cnt;
+                }
+            }
+        }
+
         $kpis = array_merge($metricas, [
             'total' => $todasFiltradas->count(),
-            'salas_clases' => (clone $baseQuerySinEspacio)->whereHas('espacio', fn($q) => $q->where('tipo_espacio', 'Sala de Clases'))->count(),
-            'auditorio' => (clone $baseQuerySinEspacio)->whereHas('espacio', fn($q) => $q->where('tipo_espacio', 'Auditorio'))->count(),
-            'laboratorios' => (clone $baseQuerySinEspacio)->whereHas('espacio', fn($q) => $q->where('tipo_espacio', 'like', 'Laboratorio%'))->count(),
-            'salas_estudio' => (clone $baseQuerySinEspacio)->whereHas('espacio', fn($q) => $q->where('tipo_espacio', 'Sala de Estudio'))->count(),
+            'salas_clases' => $salasClases,
+            'auditorio' => $auditorio,
+            'laboratorios' => $laboratorios,
+            'salas_estudio' => $salasEstudio,
         ]);
 
-        $reservas = $reservasQuery
-            ->orderBy($this->sortField, $this->sortDirection)
-            ->orderBy('hora', 'asc')
-            ->paginate($this->perPage);
+        // Paginar en memoria desde $todasFiltradas para evitar doble consulta SQL
+        $currentPage = \Illuminate\Pagination\Paginator::resolveCurrentPage() ?: 1;
+        $reservas = new \Illuminate\Pagination\LengthAwarePaginator(
+            $todasFiltradas->forPage($currentPage, $this->perPage)->values(),
+            $todasFiltradas->count(),
+            $this->perPage,
+            $currentPage,
+            ['path' => \Illuminate\Pagination\Paginator::resolveCurrentPath()]
+        );
 
         return view('livewire.reservations-table', compact('reservas', 'kpis'));
     }

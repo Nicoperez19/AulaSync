@@ -13,7 +13,7 @@ function manualProcessorPlugin() {
     return {
         name: 'manual-processor',
         buildStart() {
-            const manualPath = resolve(__dirname, 'docs/MANUAL.md');
+            const manualPath = resolve(import.meta.dirname, 'docs/MANUAL.md');
             if (!existsSync(manualPath)) return;
 
             const content = readFileSync(manualPath, 'utf8');
@@ -39,7 +39,7 @@ function manualProcessorPlugin() {
                 chapters,
             };
 
-            const outputPath = resolve(__dirname, 'public/manual-meta.json');
+            const outputPath = resolve(import.meta.dirname, 'public/manual-meta.json');
             writeFileSync(outputPath, JSON.stringify(meta, null, 2), 'utf8');
             console.log(`[manual-processor] Procesados ${chapters.length} capítulos → public/manual-meta.json`);
         },
@@ -58,10 +58,29 @@ export default defineConfig({
         laravel({
             input: [
                 'resources/css/app.css',
+                'resources/css/plano-digital.css',
                 'resources/js/app.js',
                 'resources/js/dashboard.js',
                 'resources/js/tablero.js',
                 'resources/js/centro-atencion.js',
+                'resources/js/pages/reportes-cumplimiento-escuelas.js',
+                'resources/js/pages/reportes-salas-estudio.js',
+                'resources/js/pages/mapas-create.js',
+                'resources/js/pages/espacios-index.js',
+                'resources/js/pages/espacios-edit.js',
+                'resources/js/pages/reservas-solicitudes.js',
+                'resources/js/pages/reservas-index.js',
+                'resources/js/pages/usuarios-edit.js',
+                'resources/js/pages/universidades-edit.js',
+                'resources/js/pages/profesores-edit.js',
+                'resources/js/pages/init-step2-logo.js',
+                'resources/js/pages/livewire-map-editor.js',
+                'resources/js/pages/livewire-permissions-table.js',
+                'resources/js/pages/livewire-reservations-table.js',
+                'resources/js/pages/crear-reserva-tabs.js',
+                'resources/js/pages/init-success.js',
+                'resources/js/pages/livewire-correos-masivos.js',
+                'resources/js/pages/livewire-spaces-table.js',
             ],
             refresh: true,
         }),

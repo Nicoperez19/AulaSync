@@ -40,10 +40,7 @@
                     <select id="init_facultad" name="init_facultad"
                             class="block w-full px-2 py-1 text-xs border-gray-300 rounded-md shadow-sm focus:border-teal-500 focus:ring-teal-500">
                         <option value="">Seleccione</option>
-                        @php
-                            $facultades = \App\Models\Facultad::where('id_sede', $sede->id_sede ?? '')->get();
-                        @endphp
-                        @foreach($facultades as $facultad)
+                        @foreach(($facultades ?? collect()) as $facultad)
                             <option value="{{ $facultad->id_facultad }}">{{ $facultad->nombre_facultad }}</option>
                         @endforeach
                     </select>

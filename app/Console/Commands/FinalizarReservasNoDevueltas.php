@@ -168,19 +168,4 @@ class FinalizarReservasNoDevueltas extends Command
             $this->error("Error procesando tenant {$tenant->name}: ".$e->getMessage());
         }
     }
-
-    private function obtenerDiaSemana(string $fecha): string
-    {
-        $dias = [
-            'Sunday' => 'Domingo',
-            'Monday' => 'Lunes',
-            'Tuesday' => 'Martes',
-            'Wednesday' => 'Miércoles',
-            'Thursday' => 'Jueves',
-            'Friday' => 'Viernes',
-            'Saturday' => 'Sábado',
-        ];
-
-        return $dias[Carbon::parse($fecha)->format('l')] ?? 'Desconocido';
-    }
 }

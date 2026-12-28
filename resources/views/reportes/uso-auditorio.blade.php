@@ -25,7 +25,7 @@
         </div>
     </x-slot>
 
-    <div class="px-4 min-h-[80vh]">
+    <div class="min-h-[80vh]">
         <!-- KPIs -->
         <div class="grid grid-cols-1 gap-3 mb-4 md:grid-cols-4">
             <div class="p-3 bg-white rounded-lg shadow-md dark:bg-gray-800">

@@ -137,10 +137,10 @@ Route::middleware(['auth', 'tenant.init'])->prefix('soporte')->name('soporte.')-
     Route::get('/reportes/exportar/{formato}', [SupportTicketController::class, 'exportReportes'])
         ->where('formato', 'excel|pdf')
         ->name('reportes.export');
-    Route::redirect('/', '/soporte/tickets');
+    Route::redirect('/', '/soporte/tickets')->name('root');
     Route::get('/tickets', [SupportTicketController::class, 'index'])->name('index');
     Route::get('/nuevo-ticket', [SupportTicketController::class, 'create'])->name('create');
-    Route::redirect('/nuevo', '/soporte/nuevo-ticket');
+    Route::redirect('/nuevo', '/soporte/nuevo-ticket')->name('nuevo');
     Route::post('/', [SupportTicketController::class, 'store'])->name('store');
     Route::get('/{ticket}', [SupportTicketController::class, 'show'])->name('show');
     Route::get('/{ticket}/evidencia/{index}', [SupportTicketController::class, 'downloadAttachment'])->whereNumber('index')->name('attachment');

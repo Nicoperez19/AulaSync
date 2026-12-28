@@ -1,6 +1,6 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col gap-2 pr-6 md:flex-row md:items-center md:justify-between">
+        <div class="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <div class="flex items-center gap-3">
                 <div class="p-2 rounded-xl bg-light-cloud-blue">
                     <i class="text-2xl text-white fa-solid fa-user-edit"></i>
@@ -65,7 +65,7 @@
                         <x-form.label for="email" :value="__('Correo')" />
                         <x-form.input-with-icon-wrapper>
                             <x-slot name="icon">
-                                <x-heroicon-o-envelope class="w-5 h-5" />
+                                <x-heroicon-o-mail class="w-5 h-5" />
                             </x-slot>
                             <x-form.input withicon id="email" class="block w-full" type="email" name="email"
                                 value="{{ old('email', $user->email ?? '') }}" placeholder="{{ __('Correo') }}" />
@@ -96,7 +96,7 @@
                         <x-form.label for="direccion" :value="__('Dirección')" />
                         <x-form.input-with-icon-wrapper>
                             <x-slot name="icon">
-                                <x-heroicon-o-map-pin class="w-5 h-5" />
+                                <x-heroicon-o-location-marker class="w-5 h-5" />
                             </x-slot>
                             <x-form.input withicon id="direccion" class="block w-full" type="text" name="direccion"
                                 value="{{ old('direccion', $user->direccion ?? '') }}"
@@ -288,54 +288,6 @@
         </form>
     </div>
 
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const form = document.getElementById('edit-user-form');
-
-            if (form) {
-                form.addEventListener('submit', function(e) {
-                    e.preventDefault();
-                    
-                    // Validación básica
-                    const run = form.querySelector('input[name="run"]').value;
-                    const celular = form.querySelector('input[name="celular"]').value;
-                    
-                    if (!/^\d{7,8}$/.test(run)) {
-                        Swal.fire({
-                            title: 'Error',
-                            text: 'El RUN debe ser un número de 7 u 8 dígitos',
-                            icon: 'error'
-                        });
-                        return;
-                    }
-                    
-                    if (celular && !/^9\d{8}$/.test(celular)) {
-                        Swal.fire({
-                            title: 'Error',
-                            text: 'El celular debe comenzar con 9 y tener 9 dígitos',
-                            icon: 'error'
-                        });
-                        return;
-                    }
-
-                    Swal.fire({
-                        title: '¿Guardar cambios?',
-                        text: 'Estás a punto de guardar los cambios realizados.',
-                        icon: 'question',
-                        showCancelButton: true,
-                        confirmButtonText: 'Sí, guardar',
-                        cancelButtonText: 'Cancelar',
-                        confirmButtonColor: '#10B981',
-                        cancelButtonColor: '#8D8D8D',
-                        reverseButtons: true
-                    }).then((result) => {
-                        if (result.isConfirmed) {
-                            form.submit();
-                        }
-                    });
-                });
-            }
-        });
-    </script>
+    @vite('resources/js/pages/usuarios-edit.js')
 
 </x-app-layout>

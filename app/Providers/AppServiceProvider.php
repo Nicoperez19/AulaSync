@@ -24,7 +24,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         // Force HTTPS in non-local environments if configured or accessed via HTTPS
-        if (env('APP_ENV') !== 'local') {
+        if (!$this->app->environment('local')) {
             if (str_starts_with(config('app.url'), 'https://') ||
                 (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') ||
                 (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on')) {

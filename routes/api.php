@@ -10,7 +10,6 @@ use App\Http\Controllers\EspacioController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Http\Controllers\PlanoDigitalController;
-use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Docente\AsistenciaController;
 use App\Http\Controllers\SolicitanteController;
 use App\Http\Controllers\ProfesorController;

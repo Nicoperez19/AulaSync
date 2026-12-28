@@ -46,7 +46,12 @@ class TenantInitializationController extends Controller
                 ->first();
         }
 
-        return view('tenant.initialization.wizard', compact('tenant', 'sede', 'step', 'existingAdmin'));
+        $facultades = collect();
+        if ($step === 6 && $sede) {
+            $facultades = \App\Models\Facultad::where('id_sede', $sede->id_sede)->get();
+        }
+
+        return view('tenant.initialization.wizard', compact('tenant', 'sede', 'step', 'existingAdmin', 'facultades'));
     }
 
     /**

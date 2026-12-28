@@ -1662,187 +1662,6 @@ class ReportController extends Controller
     }
 
     /**
-     * Obtener tipos de espacio disponibles
-     */
-    private function obtenerTiposEspacioDisponibles()
-    {
-        return Espacio::select('tipo_espacio')
-            ->distinct()
-            ->orderBy('tipo_espacio')
-            ->pluck('tipo_espacio', 'tipo_espacio');
-    }
-
-    /**
-     * Obtener días disponibles
-     */
-    private function obtenerDiasDisponibles()
-    {
-        return [
-            'lunes' => 'Lunes',
-            'martes' => 'Martes',
-            'miercoles' => 'Miércoles',
-            'jueves' => 'Jueves',
-            'viernes' => 'Viernes',
-            'sabado' => 'Sábado'
-        ];
-    }
-
-    private function generarDatosOcupacionHorarios($fechaInicio, $fechaFin, $piso = null, $tipoUsuario = null, $tipoEspacioFiltro = null, $diaFiltro = null)
-    {
-        $modulosHorarios = $this->getModulosHorarios();
-
-        $dias = ['lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
-
-        // Aplicar filtro de día si está especificado
-        if (!empty($diaFiltro) && in_array($diaFiltro, $dias)) {
-            $dias = [$diaFiltro];
-        }
-
-        // Obtener tipos de espacio
-        $tiposQuery = Espacio::query();
-        if (!empty($piso)) {
-            $tiposQuery->whereHas('piso', function ($q) use ($piso) {
-                $q->where('numero_piso', $piso);
-            });
-        }
-        $tiposEspacio = $tiposQuery->distinct()->pluck('tipo_espacio');
-
-        // Aplicar filtro de tipo de espacio si está especificado
-        if (!empty($tipoEspacioFiltro) && in_array($tipoEspacioFiltro, $tiposEspacio->toArray())) {
-            $tiposEspacio = collect([$tipoEspacioFiltro]);
-        }
-
-        $ocupacionHorarios = [];
-
-        foreach ($tiposEspacio as $tipo) {
-            $ocupacionHorarios[$tipo] = [];
-
-            foreach ($dias as $dia) {
-                $ocupacionHorarios[$tipo][$dia] = [];
-
-                foreach ($modulosHorarios as $moduloNum => $horario) {
-                    // Contar reservas para este tipo de espacio, día y módulo
-                    $reservasQuery = Reserva::whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])
-                        ->where('estado', 'activa')
-                        ->whereRaw('DAYOFWEEK(fecha_reserva) = ?', [$this->obtenerNumeroDia($dia)])
-                        ->whereTime('hora', '>=', $horario['inicio'])
-                        ->whereTime('hora', '<', $horario['fin'])
-                        ->whereHas('espacio', function ($q) use ($tipo, $piso) {
-                            $q->where('tipo_espacio', $tipo);
-                            if (!empty($piso)) {
-                                $q->whereHas('piso', function ($q2) use ($piso) {
-                                    $q2->where('numero_piso', $piso);
-                                });
-                            }
-                        });
-
-                    if (!empty($tipoUsuario)) {
-                        $reservasQuery->whereHas('user', function ($q) use ($tipoUsuario) {
-                            if ($tipoUsuario === 'profesor') {
-                                $q->whereNotNull('tipo_profesor');
-                            } elseif ($tipoUsuario === 'estudiante') {
-                                $q->whereNull('tipo_profesor')->whereNotNull('id_carrera');
-                            } elseif ($tipoUsuario === 'administrativo') {
-                                $q->whereNull('tipo_profesor')->whereNull('id_carrera')->whereNotNull('id_facultad');
-                            } else {
-                                $q->whereNull('tipo_profesor')->whereNull('id_carrera')->whereNull('id_facultad');
-                            }
-                        });
-                    }
-
-                    $totalReservas = $reservasQuery->count();
-
-                    // Calcular capacidad máxima para este módulo
-                    $espaciosDelTipo = Espacio::where('tipo_espacio', $tipo);
-                    if (!empty($piso)) {
-                        $espaciosDelTipo->whereHas('piso', function ($q) use ($piso) {
-                            $q->where('numero_piso', $piso);
-                        });
-                    }
-                    $totalEspacios = $espaciosDelTipo->count();
-
-                    // Calcular porcentaje de ocupación
-                    $porcentajeOcupacion = $totalEspacios > 0 ? round(($totalReservas / $totalEspacios) * 100) : 0;
-
-                    $ocupacionHorarios[$tipo][$dia][$moduloNum] = $porcentajeOcupacion;
-                }
-            }
-        }
-
-        return $ocupacionHorarios;
-    }
-
-    /**
-     * Calcular horarios pico basados en los datos de ocupación
-     */
-    private function calcularHorariosPico($ocupacionHorarios)
-    {
-        $horariosLunes = \App\Helpers\ModulosHelper::getHorariosModulos()['lunes'] ?? [];
-        $modulosPico = [];
-        foreach ($horariosLunes as $num => $h) {
-            $modulosPico[$num] = substr($h['inicio'], 0, 5) . '-' . substr($h['fin'], 0, 5);
-        }
-
-        $horariosPico = [];
-        $promediosModulos = [];
-
-        // Calcular promedio de ocupación por módulo
-        foreach ($modulosPico as $moduloNum => $horario) {
-            $sumaOcupacion = 0;
-            $contador = 0;
-
-            foreach ($ocupacionHorarios as $tipo => $dias) {
-                foreach ($dias as $dia => $modulosData) {
-                    if (isset($modulosData[$moduloNum])) {
-                        $sumaOcupacion += $modulosData[$moduloNum];
-                        $contador++;
-                    }
-                }
-            }
-
-            $promedio = $contador > 0 ? $sumaOcupacion / $contador : 0;
-            $promediosModulos[$moduloNum] = [
-                'horario' => $horario,
-                'promedio' => $promedio
-            ];
-        }
-
-        // Ordenar por promedio de ocupación (descendente)
-        uasort($promediosModulos, function ($a, $b) {
-            return $b['promedio'] <=> $a['promedio'];
-        });
-
-        // Tomar los 3 horarios con mayor ocupación
-        $contador = 0;
-        foreach ($promediosModulos as $moduloNum => $data) {
-            if ($contador >= 3)
-                break;
-
-            $nivelDemanda = 'Baja demanda';
-            $colorClase = 'bg-[#E5FFF2] text-[#05CD99]';
-
-            if ($data['promedio'] >= 80) {
-                $nivelDemanda = 'Alta demanda';
-                $colorClase = 'bg-[#FFE5E5] text-[#F97E5E]';
-            } elseif ($data['promedio'] >= 40) {
-                $nivelDemanda = 'Media demanda';
-                $colorClase = 'bg-[#FFF7E5] text-[#F7B267]';
-            }
-
-            $horariosPico[] = [
-                'horario' => $data['horario'],
-                'nivel_demanda' => $nivelDemanda,
-                'color_clase' => $colorClase,
-                'porcentaje' => round($data['promedio'], 1)
-            ];
-
-            $contador++;
-        }
-
-        return $horariosPico;
-    }
-
-    /**
      * Obtener número de día de la semana para MySQL
      */
     private function obtenerNumeroDia($dia)
@@ -1858,16 +1677,6 @@ class ReportController extends Controller
         ];
 
         return $dias[$dia] ?? 1;
-    }
-
-    /**
-     * Obtener hora de inicio o fin de un módulo
-     */
-    private function obtenerHoraModulo($moduloNum, $tipo = 'inicio')
-    {
-        $modulosHorarios = $this->getModulosHorarios();
-
-        return $modulosHorarios[$moduloNum][$tipo] ?? '00:00';
     }
 
     /**
@@ -2955,173 +2764,22 @@ class ReportController extends Controller
      */
     public function cumplimientoEscuelas(Request $request)
     {
-        $periodo = $request->get('periodo', SemesterHelper::getCurrentPeriod());
-        $limites = SemesterHelper::getLimitesPeriodo($periodo);
+        ['periodo' => $periodo, 'fechaInicio' => $fechaInicio, 'fechaFin' => $fechaFin, 'escuelaFiltro' => $escuelaFiltro]
+            = $this->resolverFiltrosCumplimientoEscuelas($request);
 
-        $defaultInicio = $limites['inicio']->format('Y-m-d');
-        $defaultFin = $limites['fin']->gt(Carbon::today())
-            ? Carbon::today()->format('Y-m-d')
-            : $limites['fin']->format('Y-m-d');
+        $cached = $this->obtenerDatosCumplimientoEscuelas($periodo, $fechaInicio, $fechaFin);
+        $filtrado = $this->filtrarCumplimientoPorEscuela($cached, $escuelaFiltro);
 
-        $fechaInicio = $request->get('fecha_inicio', $defaultInicio);
-        $fechaFin = $request->get('fecha_fin', $defaultFin);
-        $escuelaFiltro = $request->get('escuela', '');
-
-        $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
-        $versionStamp = TodasClasesService::getCacheVersionStamp($fechaInicio, $fechaFin);
-        $cacheKey = "cumplimiento_escuelas_{$tenantId}_{$periodo}_{$fechaInicio}_{$fechaFin}_{$versionStamp}";
-
-        $computeBaseData = function () use ($fechaInicio, $fechaFin, $periodo) {
-            $servicio = new TodasClasesService();
-            $todasLasClases = $servicio->obtenerTodasLasClases(
-                $fechaInicio,
-                $fechaFin,
-                $periodo
-            );
-
-            $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
-                $fecha = ($item['fecha'] instanceof Carbon)
-                    ? $item['fecha']->format('Y-m-d')
-                    : Carbon::parse($item['fecha'])->format('Y-m-d');
-                return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
-            });
-
-            $escuelasData = [];
-            $totalGeneral = 0;
-            $impartidasGeneral = 0;
-            $noRegistradasGeneral = 0;
-            $realizadasGeneral = 0;
-            $recuperadasGeneral = 0;
-            $justificadasGeneral = 0;
-
-            $clasesDetalleBase = collect();
-
-            foreach ($clasesAgrupadas as $bloqueItems) {
-                $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
-                $primerItem = $bloqueItems->first();
-                $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
-                $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
-
-                if (!isset($escuelasData[$escuelaNombre])) {
-                    $escuelasData[$escuelaNombre] = [
-                        'id_escuela'     => $idEscuela,
-                        'nombre'         => $escuelaNombre,
-                        'impartidas'     => 0,
-                        'realizadas'     => 0,
-                        'recuperadas'    => 0,
-                        'justificadas'   => 0,
-                        'no_registradas' => 0,
-                        'total'          => 0,
-                        'pct'            => 0,
-                    ];
-                }
-
-                if (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
-                    $estadoBloque = in_array('Pendiente de Recuperación', $estados, true) ? 'Pendiente de Recuperación' : 'No Registrada';
-                    $noRegistradasGeneral++;
-                    $escuelasData[$escuelaNombre]['no_registradas']++;
-                    $escuelasData[$escuelaNombre]['total']++;
-                } elseif (in_array('Recuperada', $estados, true)) {
-                    $estadoBloque = 'Recuperada';
-                    $recuperadasGeneral++;
-                    $impartidasGeneral++;
-                    $escuelasData[$escuelaNombre]['recuperadas']++;
-                    $escuelasData[$escuelaNombre]['impartidas']++;
-                    $escuelasData[$escuelaNombre]['total']++;
-                } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
-                    $estadoBloque = 'Justificada';
-                    $justificadasGeneral++;
-                    $impartidasGeneral++;
-                    $escuelasData[$escuelaNombre]['justificadas']++;
-                    $escuelasData[$escuelaNombre]['impartidas']++;
-                    $escuelasData[$escuelaNombre]['total']++;
-                } elseif (in_array('Planificada', $estados, true)) {
-                    continue;
-                } else {
-                    $estadoBloque = 'Realizada';
-                    $realizadasGeneral++;
-                    $impartidasGeneral++;
-                    $escuelasData[$escuelaNombre]['realizadas']++;
-                    $escuelasData[$escuelaNombre]['impartidas']++;
-                    $escuelasData[$escuelaNombre]['total']++;
-                }
-
-                $totalGeneral++;
-
-                $primerItem['estado_bloque'] = $estadoBloque;
-                $primerItem['escuela_nombre_norm'] = $escuelaNombre;
-                $primerItem['id_escuela_norm'] = $idEscuela;
-                $primerItem['estado_label'] = $estadoBloque;
-                $primerItem['estado_color'] = match ($estadoBloque) {
-                    'No Registrada' => 'bg-rose-100 text-rose-800',
-                    'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
-                    'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
-                    default => 'bg-indigo-100 text-indigo-800',
-                };
-                $primerItem['fecha_fmt'] = ($primerItem['fecha'] instanceof Carbon)
-                    ? $primerItem['fecha']->format('d/m/Y')
-                    : Carbon::parse($primerItem['fecha'])->format('d/m/Y');
-
-                $clasesDetalleBase->push($primerItem);
-            }
-
-            foreach ($escuelasData as &$esc) {
-                $pct = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
-                $esc['pct'] = $pct;
-                $esc['badge_color'] = $pct >= 90
-                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                    : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
-                $esc['bar_color'] = $pct >= 90
-                    ? 'bg-emerald-500'
-                    : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
-            }
-            unset($esc);
-
-            uasort($escuelasData, function ($a, $b) {
-                return $b['total'] <=> $a['total'];
-            });
-
-            $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
-            $escuelasDisponibles = array_keys($escuelasData);
-            sort($escuelasDisponibles);
-
-            return [
-                'escuelasData'         => $escuelasData,
-                'clasesDetalleBase'    => $clasesDetalleBase->values()->all(),
-                'totalGeneral'         => $totalGeneral,
-                'impartidasGeneral'    => $impartidasGeneral,
-                'noRegistradasGeneral' => $noRegistradasGeneral,
-                'realizadasGeneral'    => $realizadasGeneral,
-                'recuperadasGeneral'   => $recuperadasGeneral,
-                'justificadasGeneral'  => $justificadasGeneral,
-                'pctGeneral'           => $pctGeneral,
-                'escuelasDisponibles'  => $escuelasDisponibles,
-            ];
-        };
-
-        try {
-            $cached = Cache::remember($cacheKey, 1800, $computeBaseData);
-        } catch (\Throwable $e) {
-            $cached = $computeBaseData();
-        }
-
-        $escuelasData = $cached['escuelasData'];
-        $totalGeneral = $cached['totalGeneral'];
-        $impartidasGeneral = $cached['impartidasGeneral'];
-        $noRegistradasGeneral = $cached['noRegistradasGeneral'];
-        $realizadasGeneral = $cached['realizadasGeneral'];
-        $recuperadasGeneral = $cached['recuperadasGeneral'];
-        $justificadasGeneral = $cached['justificadasGeneral'];
-        $pctGeneral = $cached['pctGeneral'];
+        $escuelasData = $filtrado['escuelasData'];
+        $totalGeneral = $filtrado['totalGeneral'];
+        $impartidasGeneral = $filtrado['impartidasGeneral'];
+        $noRegistradasGeneral = $filtrado['noRegistradasGeneral'];
+        $realizadasGeneral = $filtrado['realizadasGeneral'];
+        $recuperadasGeneral = $filtrado['recuperadasGeneral'];
+        $justificadasGeneral = $filtrado['justificadasGeneral'];
+        $pctGeneral = $filtrado['pctGeneral'];
         $escuelasDisponibles = $cached['escuelasDisponibles'];
-
-        $clasesFiltradasDetalle = collect($cached['clasesDetalleBase']);
-        if (!empty($escuelaFiltro)) {
-            $clasesFiltradasDetalle = $clasesFiltradasDetalle->filter(function ($item) use ($escuelaFiltro) {
-                return ($item['escuela_nombre_norm'] ?? '') === $escuelaFiltro
-                    || ($item['id_escuela_norm'] ?? '') === $escuelaFiltro;
-            })->values();
-        }
+        $clasesFiltradasDetalle = $filtrado['clasesFiltradasDetalle'];
 
         $periodosDisponibles = SemesterHelper::getPeriodosDisponibles();
 
@@ -3145,11 +2803,11 @@ class ReportController extends Controller
     }
 
     /**
-     * Exportación de Cumplimiento de Escuelas (Excel y PDF)
+     * Resuelve los filtros de período, rango de fechas y escuela para la vista y exportación.
      */
-    public function exportCumplimientoEscuelas(Request $request, $format)
+    private function resolverFiltrosCumplimientoEscuelas(Request $request): array
     {
-        $periodo = $request->get('periodo', SemesterHelper::getCurrentPeriod());
+        $periodo = (string) $request->get('periodo', SemesterHelper::getCurrentPeriod());
         $limites = SemesterHelper::getLimitesPeriodo($periodo);
 
         $defaultInicio = $limites['inicio']->format('Y-m-d');
@@ -3157,102 +2815,147 @@ class ReportController extends Controller
             ? Carbon::today()->format('Y-m-d')
             : $limites['fin']->format('Y-m-d');
 
-        $fechaInicio = $request->get('fecha_inicio', $defaultInicio);
-        $fechaFin = $request->get('fecha_fin', $defaultFin);
-        $escuelaFiltro = $request->get('escuela', '');
+        return [
+            'periodo'       => $periodo,
+            'fechaInicio'   => (string) $request->get('fecha_inicio', $defaultInicio),
+            'fechaFin'      => (string) $request->get('fecha_fin', $defaultFin),
+            'escuelaFiltro' => (string) $request->get('escuela', ''),
+        ];
+    }
 
-        $servicio = new TodasClasesService();
-        $todasLasClases = $servicio->obtenerTodasLasClases(
-            $fechaInicio,
-            $fechaFin,
-            $periodo
-        );
+    /**
+     * Obtiene y cachea los datos base de cumplimiento por escuela para vista y exportaciones.
+     */
+    private function obtenerDatosCumplimientoEscuelas(string $periodo, string $fechaInicio, string $fechaFin): array
+    {
+        $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
+        $versionStamp = TodasClasesService::getCacheVersionStamp($fechaInicio, $fechaFin);
+        $cacheKey = "cumplimiento_escuelas_{$tenantId}_{$periodo}_{$fechaInicio}_{$fechaFin}_{$versionStamp}";
 
-        $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
-            $fecha = ($item['fecha'] instanceof Carbon)
-                ? $item['fecha']->format('Y-m-d')
-                : Carbon::parse($item['fecha'])->format('Y-m-d');
-            return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
-        });
+        $computeBaseData = function () use ($fechaInicio, $fechaFin, $periodo) {
+            $servicio = new TodasClasesService();
+            $todasLasClases = $servicio->obtenerTodasLasClases(
+                $fechaInicio,
+                $fechaFin,
+                $periodo
+            );
 
-        $escuelasData = [];
-        $totalGeneral = 0;
-        $impartidasGeneral = 0;
-        $noRegistradasGeneral = 0;
-        $realizadasGeneral = 0;
-        $recuperadasGeneral = 0;
-        $justificadasGeneral = 0;
+            $resumen = TodasClasesService::resumirBloquesCumplimiento($todasLasClases, Carbon::now(), true);
+            $escuelasData = $resumen['escuelasData'];
+            $totales = $resumen['totales'];
 
-        $clasesFiltradasDetalle = collect();
-
-        foreach ($clasesAgrupadas as $bloqueItems) {
-            $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
-            $primerItem = $bloqueItems->first();
-            $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
-            $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
-
-            if (!isset($escuelasData[$escuelaNombre])) {
-                $escuelasData[$escuelaNombre] = [
-                    'id_escuela'     => $idEscuela,
-                    'nombre'         => $escuelaNombre,
-                    'impartidas'     => 0,
-                    'realizadas'     => 0,
-                    'recuperadas'    => 0,
-                    'justificadas'   => 0,
-                    'no_registradas' => 0,
-                    'total'          => 0,
-                    'pct'            => 0,
-                ];
+            foreach ($escuelasData as &$esc) {
+                $pct = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
+                $esc['pct'] = $pct;
+                $esc['badge_color'] = $pct >= 90
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : ($pct >= 75 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-rose-100 text-rose-800 border-rose-300');
+                $esc['bar_color'] = $pct >= 90
+                    ? 'bg-emerald-500'
+                    : ($pct >= 75 ? 'bg-amber-500' : 'bg-rose-500');
             }
+            unset($esc);
 
-            if (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
-                $estadoBloque = in_array('Pendiente de Recuperación', $estados, true) ? 'Pendiente de Recuperación' : 'No Registrada';
-                $noRegistradasGeneral++;
-                $escuelasData[$escuelaNombre]['no_registradas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            } elseif (in_array('Recuperada', $estados, true)) {
-                $estadoBloque = 'Recuperada';
-                $recuperadasGeneral++;
-                $impartidasGeneral++;
-                $escuelasData[$escuelaNombre]['recuperadas']++;
-                $escuelasData[$escuelaNombre]['impartidas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
-                $estadoBloque = 'Justificada';
-                $justificadasGeneral++;
-                $impartidasGeneral++;
-                $escuelasData[$escuelaNombre]['justificadas']++;
-                $escuelasData[$escuelaNombre]['impartidas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            } elseif (in_array('Planificada', $estados, true)) {
-                continue;
-            } else {
-                $estadoBloque = 'Realizada';
-                $realizadasGeneral++;
-                $impartidasGeneral++;
-                $escuelasData[$escuelaNombre]['realizadas']++;
-                $escuelasData[$escuelaNombre]['impartidas']++;
-                $escuelasData[$escuelaNombre]['total']++;
-            }
+            uasort($escuelasData, static fn ($a, $b) => $b['total'] <=> $a['total']);
 
-            $totalGeneral++;
+            $escuelasDisponibles = array_keys($escuelasData);
+            sort($escuelasDisponibles);
 
-            if (empty($escuelaFiltro) || $escuelaNombre === $escuelaFiltro || $idEscuela === $escuelaFiltro) {
-                $primerItem['estado_bloque'] = $estadoBloque;
-                $clasesFiltradasDetalle->push($primerItem);
-            }
+            return [
+                'escuelasData'         => $escuelasData,
+                'clasesDetalleBase'    => $resumen['clasesDetalleBase']->values()->all(),
+                'totalGeneral'         => $totales['total'],
+                'impartidasGeneral'    => $totales['impartidas'],
+                'noRegistradasGeneral' => $totales['no_registradas'],
+                'realizadasGeneral'    => $totales['realizadas'],
+                'recuperadasGeneral'   => $totales['recuperadas'],
+                'justificadasGeneral'  => $totales['justificadas'],
+                'pctGeneral'           => $totales['pct'],
+                'escuelasDisponibles'  => $escuelasDisponibles,
+            ];
+        };
+
+        try {
+            return Cache::remember($cacheKey, 1800, $computeBaseData);
+        } catch (\Throwable $e) {
+            return $computeBaseData();
+        }
+    }
+
+    /**
+     * Aplica el filtro de escuela de forma consistente a resumen, totales y detalle.
+     */
+    private function filtrarCumplimientoPorEscuela(array $cached, string $escuelaFiltro): array
+    {
+        $escuelasData = $cached['escuelasData'];
+        $clasesFiltradasDetalle = collect($cached['clasesDetalleBase']);
+
+        if ($escuelaFiltro === '') {
+            return [
+                'escuelasData'           => $escuelasData,
+                'totalGeneral'           => $cached['totalGeneral'],
+                'impartidasGeneral'      => $cached['impartidasGeneral'],
+                'noRegistradasGeneral'   => $cached['noRegistradasGeneral'],
+                'realizadasGeneral'      => $cached['realizadasGeneral'],
+                'recuperadasGeneral'     => $cached['recuperadasGeneral'],
+                'justificadasGeneral'    => $cached['justificadasGeneral'],
+                'pctGeneral'             => $cached['pctGeneral'],
+                'clasesFiltradasDetalle' => $clasesFiltradasDetalle,
+            ];
         }
 
-        foreach ($escuelasData as &$esc) {
-            $esc['pct'] = $esc['total'] > 0 ? round(($esc['impartidas'] / $esc['total']) * 100, 1) : 0;
-        }
-        unset($esc);
-
-        uasort($escuelasData, function ($a, $b) {
-            return $b['total'] <=> $a['total'];
+        $escuelasData = array_filter($escuelasData, function ($esc) use ($escuelaFiltro) {
+            return ($esc['nombre'] ?? '') === $escuelaFiltro
+                || ($esc['id_escuela'] ?? '') === $escuelaFiltro;
         });
 
+        $clasesFiltradasDetalle = $clasesFiltradasDetalle->filter(function ($item) use ($escuelaFiltro) {
+            return ($item['escuela_nombre_norm'] ?? '') === $escuelaFiltro
+                || ($item['id_escuela_norm'] ?? '') === $escuelaFiltro;
+        })->values();
+
+        $totalGeneral = array_sum(array_column($escuelasData, 'total'));
+        $impartidasGeneral = array_sum(array_column($escuelasData, 'impartidas'));
+        $noRegistradasGeneral = array_sum(array_column($escuelasData, 'no_registradas'));
+        $realizadasGeneral = array_sum(array_column($escuelasData, 'realizadas'));
+        $recuperadasGeneral = array_sum(array_column($escuelasData, 'recuperadas'));
+        $justificadasGeneral = array_sum(array_column($escuelasData, 'justificadas'));
         $pctGeneral = $totalGeneral > 0 ? round(($impartidasGeneral / $totalGeneral) * 100, 1) : 0;
+
+        return [
+            'escuelasData'           => $escuelasData,
+            'totalGeneral'           => $totalGeneral,
+            'impartidasGeneral'      => $impartidasGeneral,
+            'noRegistradasGeneral'   => $noRegistradasGeneral,
+            'realizadasGeneral'      => $realizadasGeneral,
+            'recuperadasGeneral'     => $recuperadasGeneral,
+            'justificadasGeneral'    => $justificadasGeneral,
+            'pctGeneral'             => $pctGeneral,
+            'clasesFiltradasDetalle' => $clasesFiltradasDetalle,
+        ];
+    }
+
+    /**
+     * Exportación de Cumplimiento de Escuelas (Excel y PDF)
+     */
+    public function exportCumplimientoEscuelas(Request $request, $format)
+    {
+        ['periodo' => $periodo, 'fechaInicio' => $fechaInicio, 'fechaFin' => $fechaFin, 'escuelaFiltro' => $escuelaFiltro]
+            = $this->resolverFiltrosCumplimientoEscuelas($request);
+
+        $cached = $this->obtenerDatosCumplimientoEscuelas($periodo, $fechaInicio, $fechaFin);
+        $filtrado = $this->filtrarCumplimientoPorEscuela($cached, $escuelaFiltro);
+
+        $escuelasData = $filtrado['escuelasData'];
+        $totalGeneral = $filtrado['totalGeneral'];
+        $impartidasGeneral = $filtrado['impartidasGeneral'];
+        $noRegistradasGeneral = $filtrado['noRegistradasGeneral'];
+        $realizadasGeneral = $filtrado['realizadasGeneral'];
+        $recuperadasGeneral = $filtrado['recuperadasGeneral'];
+        $justificadasGeneral = $filtrado['justificadasGeneral'];
+        $pctGeneral = $filtrado['pctGeneral'];
+        $clasesFiltradasDetalle = $filtrado['clasesFiltradasDetalle'];
+
         $nombreArchivo = 'cumplimiento_escuelas_' . $fechaInicio . '_' . $fechaFin;
 
         if ($format === 'excel' || $format === 'xlsx') {

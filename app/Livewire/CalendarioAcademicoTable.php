@@ -90,16 +90,6 @@ class CalendarioAcademicoTable extends Component
         ];
     }
 
-    protected function rulesForVerano()
-    {
-        return [
-            'verano_anio' => 'required|integer|min:2020|max:2100',
-            'verano_semestre' => 'required|in:1,2',
-            'verano_inicio' => 'required|date',
-            'verano_fin' => 'required|date|after_or_equal:verano_inicio',
-        ];
-    }
-
     public function mount()
     {
         $this->mesCalendario = Carbon::now()->month;

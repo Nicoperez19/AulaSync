@@ -454,7 +454,27 @@ class ConfiguracionController extends Controller
     {
         try {
             $configuracion = Configuracion::findOrFail($id);
-            return view('configuracion.edit', compact('configuracion'));
+            $sedeNombre = null;
+            $facultadNombre = null;
+            $nombreRemitenteValor = '';
+
+            if (str_starts_with($configuracion->clave, 'logo_institucional_')) {
+                $idSede = str_replace('logo_institucional_', '', $configuracion->clave);
+                $sede = Sede::find($idSede);
+                $sedeNombre = $sede ? $sede->nombre_sede : $idSede;
+            } elseif (str_starts_with($configuracion->clave, 'correo_administrativo_')) {
+                $idFacultad = str_replace('correo_administrativo_', '', $configuracion->clave);
+                $facultad = Facultad::find($idFacultad);
+                $facultadNombre = $facultad ? $facultad->nombre_facultad : $idFacultad;
+                $nombreRemitenteConfig = Configuracion::where('clave', "nombre_remitente_{$idFacultad}")->first();
+                $nombreRemitenteValor = $nombreRemitenteConfig ? $nombreRemitenteConfig->valor : '';
+            } elseif (str_starts_with($configuracion->clave, 'nombre_remitente_')) {
+                $idFacultad = str_replace('nombre_remitente_', '', $configuracion->clave);
+                $facultad = Facultad::find($idFacultad);
+                $facultadNombre = $facultad ? $facultad->nombre_facultad : $idFacultad;
+            }
+
+            return view('configuracion.edit', compact('configuracion', 'sedeNombre', 'facultadNombre', 'nombreRemitenteValor'));
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return redirect()->route('configuracion.index')->withErrors(['error' => 'Configuración no encontrada.']);
         } catch (\Exception $e) {

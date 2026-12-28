@@ -1,6 +1,7 @@
 @import './tailwind.css';
 @import './clases-no-realizadas.css';
 @import './table-styles.css';
+@import './sweet-alert.css';
 
 @layer base {
     html {

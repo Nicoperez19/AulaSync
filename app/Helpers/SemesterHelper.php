@@ -665,26 +665,14 @@ class SemesterHelper
                 }
 
                 // 2b. En el semestre activo actual (ej. 2026-2):
-                // - Eliminar planificaciones cerradas/reemplazadas (fecha_fin_vigencia IS NOT NULL) que quedaron de cargas anteriores (como 2026-1 cargado en 2026-2)
                 // - Eliminar planificaciones cuya asignatura tenga explícitamente otro período (ej. 2026-1 migrada desde HOR_{run})
-                // - Asegurar que las planificaciones activas del semestre actual cubran desde el inicio del semestre ($iniActualStr)
+                // - Asegurar que las planificaciones activas sin fecha_inicio_vigencia (o fuera de rango) cubran desde el inicio del semestre ($iniActualStr)
                 $horariosActualesIds = \Illuminate\Support\Facades\DB::connection('tenant')
                     ->table('horarios')
                     ->where('periodo', $periodoActualReal)
                     ->pluck('id_horario');
 
                 if ($horariosActualesIds->isNotEmpty()) {
-                    $tieneActivasEnActual = \Illuminate\Support\Facades\DB::connection('tenant')
-                        ->table('planificacion_asignaturas')
-                        ->whereIn('id_horario', $horariosActualesIds)
-                        ->whereNull('fecha_fin_vigencia')
-                        ->exists();
-
-                    if ($tieneActivasEnActual) {
-                        // Preservar registros históricos de cambios de vigencia
-                            // ->delete() omitido para mantener auditoría de uso de infraestructura
-                    }
-
                     $asigsOtroPeriodoIds = \Illuminate\Support\Facades\DB::connection('tenant')
                         ->table('asignaturas')
                         ->whereNotNull('periodo')
@@ -704,6 +692,11 @@ class SemesterHelper
                         ->table('planificacion_asignaturas')
                         ->whereIn('id_horario', $horariosActualesIds)
                         ->whereNull('fecha_fin_vigencia')
+                        ->where(function ($q) use ($iniActualStr, $finActualStr) {
+                            $q->whereNull('fecha_inicio_vigencia')
+                                ->orWhere('fecha_inicio_vigencia', '<', $iniActualStr)
+                                ->orWhere('fecha_inicio_vigencia', '>', $finActualStr);
+                        })
                         ->update(['fecha_inicio_vigencia' => $iniActualStr]);
 
                     // Eliminar horarios del período actual que quedaron vacíos sin planificaciones

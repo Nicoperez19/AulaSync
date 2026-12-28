@@ -62,8 +62,14 @@ class DashboardController extends Controller
         }
 
         // Determinar el período actual y fecha de hoy
-        $periodo = SemesterHelper::getCurrentPeriod();
         $fechaHoy = now()->format('Y-m-d');
+        $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
+        $versionStamp = TodasClasesService::getCacheVersionStamp($fechaHoy, $fechaHoy);
+        $minuteBucket = intdiv(time(), 60);
+        $cacheKey = "dash_horarios_{$tenantId}_{$fechaHoy}_{$moduloActualNum}_{$minuteBucket}_{$versionStamp}";
+
+        $renderHorarios = function () use ($diaActual, $diaNormalizado, $horaAhora, $moduloActualNum, $moduloActualHorario, $fechaHoy) {
+        $periodo = SemesterHelper::getCurrentPeriod();
 
         // Obtener los usuarios asignados por espacio para el módulo actual
         $prefijosDias = ['DO', 'LU', 'MA', 'MI', 'JU', 'VI', 'SA'];
@@ -367,12 +373,15 @@ class DashboardController extends Controller
             ]);
         }
 
+        // Pre-cargar todos los espacios una sola vez para evitar consultas N+1
+        $todosLosEspacios = Espacio::with('piso')->get()->keyBy('id_espacio');
+
         // Agregar espacios que no tienen planificación en este módulo pero sí una reserva activa en curso
         $espaciosConAsignacion = $asignacionesMapeadas->pluck('espacio.id_espacio')->filter()->toArray();
         foreach ($reservasActivasHoy as $idEspacio => $reservas) {
             if (!in_array($idEspacio, $espaciosConAsignacion)) {
                 $reservaExtra = $reservas->first();
-                $espacioExtra = $reservaExtra->espacio ?? \App\Models\Espacio::with('piso')->where('id_espacio', $idEspacio)->first();
+                $espacioExtra = $reservaExtra->espacio ?? $todosLosEspacios->get($idEspacio);
                 if ($espacioExtra) {
                     $asignacionesMapeadas->push((object) [
                         'espacio' => $espacioExtra,
@@ -425,9 +434,6 @@ class DashboardController extends Controller
                 }
             }
         }
-
-        // Obtener todos los espacios del campus/sede actual para mostrar disponibilidad total
-        $todosLosEspacios = Espacio::with('piso')->get();
 
         foreach ($todosLosEspacios as $esp) {
             $equivs = EspacioAliasHelper::obtenerEquivalentes($esp->id_espacio);
@@ -531,6 +537,13 @@ class DashboardController extends Controller
             'moduloActualHorario' => $moduloActualHorario,
             'asignaciones' => $asignacionesOrdenadas,
         ])->render();
+        };
+
+        try {
+            return \Illuminate\Support\Facades\Cache::remember($cacheKey, 60, $renderHorarios);
+        } catch (\Throwable $e) {
+            return $renderHorarios();
+        }
     }
 
     public function ocupacionDatosAjax(Request $request, OcupacionSemanalService $service)
@@ -543,15 +556,28 @@ class DashboardController extends Controller
             $tipoFilter = strtolower($request->query('tipo', 'todos'));
             $fechaParam = $request->query('fecha');
             $lunesDate = $fechaParam ? Carbon::parse($fechaParam)->startOfWeek() : now()->startOfWeek();
+            $lunesYmd = $lunesDate->format('Y-m-d');
+            $sabadoYmd = $lunesDate->copy()->addDays(5)->format('Y-m-d');
+            $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
+            $versionStamp = TodasClasesService::getCacheVersionStamp($lunesYmd, $sabadoYmd);
+            $cacheKey = "dash_ocupacion_{$tenantId}_{$lunesYmd}_{$tipoFilter}_{$versionStamp}";
 
-            $datos = $service->calcularOcupacion($lunesDate, $tipoFilter, true);
+            $renderOcupacion = function () use ($service, $lunesDate, $tipoFilter) {
+                $datos = $service->calcularOcupacion($lunesDate, $tipoFilter, true);
 
-            return view('partials.dashboard.ocupacion_grid', [
-                'ocupacion' => $datos['ocupacion'],
-                'tipoFilter' => $tipoFilter,
-                'resumen' => $datos['resumen'],
-                'totalEspacios' => $datos['total_espacios'],
-            ])->render();
+                return view('partials.dashboard.ocupacion_grid', [
+                    'ocupacion' => $datos['ocupacion'],
+                    'tipoFilter' => $tipoFilter,
+                    'resumen' => $datos['resumen'],
+                    'totalEspacios' => $datos['total_espacios'],
+                ])->render();
+            };
+
+            try {
+                return \Illuminate\Support\Facades\Cache::remember($cacheKey, 300, $renderOcupacion);
+            } catch (\Throwable $e) {
+                return $renderOcupacion();
+            }
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Error en ocupacionDatosAjax: ' . $e->getMessage(), [
                 'file' => $e->getFile(),
@@ -648,86 +674,14 @@ class DashboardController extends Controller
             $periodo
         );
 
-        // Agrupar por bloque de clase (fecha + espacio + run_profesor + asignatura)
-        // Exactamente como hace Control de Clases en ClasesNoRealizadasTable para garantizar concordancia matematica
-        $clasesAgrupadas = collect($todasLasClases)->groupBy(function ($item) {
-            $fecha = ($item['fecha'] instanceof Carbon)
-                ? $item['fecha']->format('Y-m-d')
-                : Carbon::parse($item['fecha'])->format('Y-m-d');
-            return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
-        });
-
-        $realizadas = 0;
-        $recuperadas = 0;
-        $justificadas = 0;
-        $noRegistradas = 0;
-        $futurasPendientes = 0;
-        $escuelasStats = [];
-
-        foreach ($clasesAgrupadas as $bloqueItems) {
-            $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
-            $primerItem = $bloqueItems->first();
-            $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
-            $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
-
-            $fechaItem = ($primerItem['fecha'] instanceof \Carbon\Carbon)
-                ? $primerItem['fecha']
-                : \Carbon\Carbon::parse($primerItem['fecha']);
-            $fechaItemYmd = $fechaItem->format('Y-m-d');
-            $ahora = \Carbon\Carbon::now();
-            $horaFinStr = $primerItem['hora_fin'] ?? '23:59:59';
-            $fechaHoraFinBloque = \Carbon\Carbon::parse($fechaItemYmd . ' ' . $horaFinStr);
-
-            $esFutura = ($fechaHoraFinBloque >= $ahora);
-
-            if (!isset($escuelasStats[$escuelaNombre])) {
-                $escuelasStats[$escuelaNombre] = [
-                    'id_escuela'     => $idEscuela,
-                    'nombre'         => $escuelaNombre,
-                    'impartidas'     => 0,
-                    'realizadas'     => 0,
-                    'recuperadas'    => 0,
-                    'justificadas'   => 0,
-                    'no_registradas' => 0,
-                    'total'          => 0,
-                    'pct'            => 0,
-                ];
-            }
-
-            // Prioridad para determinar el estado de cumplimiento del bloque de clase:
-            // 1. Si al menos un módulo fue impartido en sala (Realizada), cuenta como realizada.
-            // 2. Si fue recuperada efectivamente con asistencia o confirmación, cuenta como recuperada.
-            // 3. Si fue justificada o feriado, cuenta como justificada.
-            // 4. Si la clase es futura/en curso hoy (planificada o reagendada sin asistencia cuyo horario aún no termina), queda pendiente.
-            // 5. Si está marcada como no registrada o pendiente de recuperación ya vencida, cuenta como no registrada.
-            if (in_array('Realizada', $estados, true)) {
-                $realizadas++;
-                $escuelasStats[$escuelaNombre]['realizadas']++;
-                $escuelasStats[$escuelaNombre]['impartidas']++;
-                $escuelasStats[$escuelaNombre]['total']++;
-            } elseif (in_array('Recuperada', $estados, true)) {
-                $recuperadas++;
-                $escuelasStats[$escuelaNombre]['recuperadas']++;
-                $escuelasStats[$escuelaNombre]['impartidas']++;
-                $escuelasStats[$escuelaNombre]['total']++;
-            } elseif (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
-                $justificadas++;
-                $escuelasStats[$escuelaNombre]['justificadas']++;
-                $escuelasStats[$escuelaNombre]['impartidas']++;
-                $escuelasStats[$escuelaNombre]['total']++;
-            } elseif (in_array('Planificada', $estados, true) || ($esFutura && in_array('Pendiente de Recuperación', $estados, true))) {
-                $futurasPendientes++;
-            } elseif (in_array('No Registrada', $estados, true) || in_array('Pendiente de Recuperación', $estados, true)) {
-                $noRegistradas++;
-                $escuelasStats[$escuelaNombre]['no_registradas']++;
-                $escuelasStats[$escuelaNombre]['total']++;
-            } else {
-                $realizadas++;
-                $escuelasStats[$escuelaNombre]['realizadas']++;
-                $escuelasStats[$escuelaNombre]['impartidas']++;
-                $escuelasStats[$escuelaNombre]['total']++;
-            }
-        }
+        $resumen = TodasClasesService::resumirBloquesCumplimiento($todasLasClases, \Carbon\Carbon::now(), false);
+        $totales = $resumen['totales'];
+        $realizadas = $totales['realizadas'];
+        $recuperadas = $totales['recuperadas'];
+        $justificadas = $totales['justificadas'];
+        $noRegistradas = $totales['no_registradas'];
+        $futurasPendientes = $totales['futuras_pendientes'];
+        $escuelasStats = $resumen['escuelasData'];
 
         // Si no hubo clases evaluadas o $escuelasStats quedó vacío, poblar con las escuelas relativas a la sede del tenant
         if (empty($escuelasStats)) {

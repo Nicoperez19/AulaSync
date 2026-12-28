@@ -35,7 +35,7 @@
         </div>
     @endif
 
-    <div class="px-4 pb-8 space-y-4">
+    <div class="pb-8 space-y-4">
         <div class="grid grid-cols-1 gap-3 mb-4 md:grid-cols-4">
             <div class="p-3 bg-white rounded-lg shadow-md dark:bg-gray-800">
                 <div class="flex items-center">

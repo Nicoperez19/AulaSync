@@ -69,18 +69,16 @@
                                 @if(str_starts_with($configuracion->clave, 'logo_institucional_'))
                                     @php
                                         $idSede = str_replace('logo_institucional_', '', $configuracion->clave);
-                                        $sede = \App\Models\Sede::find($idSede);
                                     @endphp
                                     <span class="block">{{ $configuracion->clave }}</span>
-                                    <span class="block text-xs text-gray-500">Sede: {{ $sede ? $sede->nombre_sede : $idSede }}</span>
+                                    <span class="block text-xs text-gray-500">Sede: {{ $sedesMap[$idSede] ?? $idSede }}</span>
                                 @elseif(str_starts_with($configuracion->clave, 'correo_administrativo_') || str_starts_with($configuracion->clave, 'nombre_remitente_'))
                                     @php
                                         $idFacultad = str_replace(['correo_administrativo_', 'nombre_remitente_'], '', $configuracion->clave);
-                                        $facultad = \App\Models\Facultad::find($idFacultad);
                                         $tipo = str_starts_with($configuracion->clave, 'correo_administrativo_') ? 'Correo' : 'Nombre';
                                     @endphp
                                     <span class="block">{{ $configuracion->clave }}</span>
-                                    <span class="block text-xs text-gray-500">{{ $tipo }} - Escuela: {{ $facultad ? $facultad->nombre_facultad : $idFacultad }}</span>
+                                    <span class="block text-xs text-gray-500">{{ $tipo }} - Escuela: {{ $facultadesMap[$idFacultad] ?? $idFacultad }}</span>
                                 @else
                                     {{ $configuracion->clave }}
                                 @endif
@@ -141,22 +139,3 @@
         </div>
     </div>
 </div>
-
-<script>
-    function deleteConfiguracion(id) {
-        Swal.fire({
-            title: '¿Estás seguro?',
-            text: "Esta acción no se puede deshacer",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#D12420',
-            cancelButtonColor: '#8D8D8D',
-            confirmButtonText: 'Sí, eliminar',
-            cancelButtonText: 'Cancelar'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                document.getElementById('delete-form-' + id).submit();
-            }
-        });
-    }
-</script>

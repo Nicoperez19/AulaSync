@@ -10,7 +10,7 @@
 ])
 @php
 
-    $baseClasses = 'inline-flex items-center justify-center font-medium transition-all duration-150 select-none shadow-sm disabled:opacity-50 
+    $baseClasses = 'inline-flex items-center justify-center whitespace-nowrap font-medium transition-all duration-150 select-none shadow-sm disabled:opacity-50 
                 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-white 
                 dark:focus:ring-offset-dark-eval-2';
 

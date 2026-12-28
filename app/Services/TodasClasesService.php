@@ -28,19 +28,194 @@ class TodasClasesService
     protected $recuperacionesPorReagendadaCache = [];
 
     /**
-     * Generar marca de versión para invalidar cachés cuando cambian clases, asistencias o reservas.
+     * Generar marca de versión para invalidar cachés cuando cambian clases, asistencias,
+     * recuperaciones, feriados, planificaciones o reservas.
      */
     public static function getCacheVersionStamp(string $fechaInicio, string $fechaFin): string
     {
-        try {
-            $cnrMax = ClaseNoRealizada::whereBetween('fecha_clase', [$fechaInicio, $fechaFin])->max('updated_at') ?? '';
-            $resMax = Reserva::whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])->max('updated_at') ?? '';
-            $asisMax = \Illuminate\Support\Facades\DB::connection('tenant')->table('asistencias')->max('updated_at') ?? '';
+        $tenantId = \App\Models\Tenant::current()?->id ?? 'default';
+        $stampKey = "tcs_vstamp_{$tenantId}_{$fechaInicio}_{$fechaFin}";
 
-            return md5("{$cnrMax}|{$resMax}|{$asisMax}");
+        $compute = static function () use ($fechaInicio, $fechaFin): string {
+            $safeMax = static function (callable $query): string {
+                try {
+                    return (string) ($query() ?? '');
+                } catch (\Throwable $e) {
+                    return '';
+                }
+            };
+
+            $conn = \Illuminate\Support\Facades\DB::connection('tenant');
+
+            $parts = [
+                $safeMax(fn () => ClaseNoRealizada::whereBetween('fecha_clase', [$fechaInicio, $fechaFin])->max('updated_at')),
+                $safeMax(fn () => Reserva::whereBetween('fecha_reserva', [$fechaInicio, $fechaFin])->max('updated_at')),
+                $safeMax(fn () => $conn->table('asistencias')->max('updated_at')),
+                $safeMax(fn () => $conn->table('sesiones_asistencia')->max('updated_at')),
+                $safeMax(fn () => $conn->table('recuperaciones_clase')->max('updated_at')),
+                $safeMax(fn () => $conn->table('dias_feriados')->max('updated_at')),
+                $safeMax(fn () => $conn->table('planificacion_asignaturas')->max('updated_at')),
+            ];
+
+            return array_filter($parts) ? md5(implode('|', $parts)) : 'sin-cambios';
+        };
+
+        try {
+            return \Illuminate\Support\Facades\Cache::remember($stampKey, 15, $compute);
         } catch (\Throwable $e) {
-            return 'sin-cambios';
+            return $compute();
         }
+    }
+
+    /**
+     * Agrupa los registros de clases por bloque (fecha + espacio + profesor + asignatura).
+     */
+    public static function agruparPorBloque(iterable $todasLasClases): Collection
+    {
+        return collect($todasLasClases)->groupBy(static function ($item) {
+            $fecha = ($item['fecha'] instanceof Carbon)
+                ? $item['fecha']->format('Y-m-d')
+                : Carbon::parse($item['fecha'])->format('Y-m-d');
+
+            return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
+        });
+    }
+
+    /**
+     * Agrupa y resume el cumplimiento de clases por escuela y totales generales.
+     * Garantiza concordancia matemática entre Dashboard y Reportes de Cumplimiento.
+     */
+    public static function resumirBloquesCumplimiento(iterable $todasLasClases, ?Carbon $ahora = null, bool $incluirDetalle = false): array
+    {
+        $ahora = $ahora ?: Carbon::now();
+        $clasesAgrupadas = self::agruparPorBloque($todasLasClases);
+
+        $escuelasData = [];
+        $totales = [
+            'realizadas'         => 0,
+            'recuperadas'        => 0,
+            'justificadas'       => 0,
+            'no_registradas'     => 0,
+            'impartidas'         => 0,
+            'total'              => 0,
+            'futuras_pendientes' => 0,
+            'pct'                => 0,
+        ];
+        $clasesDetalleBase = collect();
+
+        foreach ($clasesAgrupadas as $bloqueItems) {
+            $primerItem = $bloqueItems->first();
+            $escuelaNombre = !empty($primerItem['escuela']) ? $primerItem['escuela'] : 'Sin Escuela Asignada';
+            $idEscuela = !empty($primerItem['id_escuela']) ? $primerItem['id_escuela'] : 'SIN_ESCUELA';
+
+            if (!isset($escuelasData[$escuelaNombre])) {
+                $escuelasData[$escuelaNombre] = [
+                    'id_escuela'     => $idEscuela,
+                    'nombre'         => $escuelaNombre,
+                    'impartidas'     => 0,
+                    'realizadas'     => 0,
+                    'recuperadas'    => 0,
+                    'justificadas'   => 0,
+                    'no_registradas' => 0,
+                    'total'          => 0,
+                    'pct'            => 0,
+                ];
+            }
+
+            $estadoBloque = self::clasificarBloqueCumplimiento($bloqueItems, $ahora);
+
+            if ($estadoBloque === 'Planificada') {
+                $totales['futuras_pendientes']++;
+                continue;
+            }
+
+            $campo = match ($estadoBloque) {
+                'Realizada'   => 'realizadas',
+                'Recuperada'  => 'recuperadas',
+                'Justificada' => 'justificadas',
+                default       => 'no_registradas',
+            };
+
+            $totales[$campo]++;
+            $totales['total']++;
+            $escuelasData[$escuelaNombre][$campo]++;
+            $escuelasData[$escuelaNombre]['total']++;
+
+            if ($campo !== 'no_registradas') {
+                $totales['impartidas']++;
+                $escuelasData[$escuelaNombre]['impartidas']++;
+            }
+
+            if ($incluirDetalle) {
+                $primerItem['estado_bloque'] = $estadoBloque;
+                $primerItem['escuela_nombre_norm'] = $escuelaNombre;
+                $primerItem['id_escuela_norm'] = $idEscuela;
+                $primerItem['estado_label'] = $estadoBloque;
+                $primerItem['estado_color'] = match ($estadoBloque) {
+                    'No Registrada' => 'bg-rose-100 text-rose-800',
+                    'Pendiente de Recuperación', 'Recuperada' => 'bg-amber-100 text-amber-800',
+                    'Justificada', 'Feriado/Justificado' => 'bg-green-100 text-green-800',
+                    default => 'bg-indigo-100 text-indigo-800',
+                };
+                $primerItem['fecha_fmt'] = ($primerItem['fecha'] instanceof Carbon)
+                    ? $primerItem['fecha']->format('d/m/Y')
+                    : Carbon::parse($primerItem['fecha'])->format('d/m/Y');
+
+                $clasesDetalleBase->push($primerItem);
+            }
+        }
+
+        $totales['pct'] = $totales['total'] > 0
+            ? round(($totales['impartidas'] / $totales['total']) * 100, 1)
+            : 0;
+
+        return [
+            'escuelasData'      => $escuelasData,
+            'totales'           => $totales,
+            'clasesDetalleBase' => $clasesDetalleBase,
+        ];
+    }
+
+    /**
+     * Determinar el estado unificado de cumplimiento para un bloque de clase agrupado.
+     * Garantiza concordancia matemática entre Dashboard y Reportes de Cumplimiento.
+     */
+    public static function clasificarBloqueCumplimiento(Collection $bloqueItems, ?Carbon $ahora = null): string
+    {
+        $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
+        $primerItem = $bloqueItems->first();
+        $ahora = $ahora ?: Carbon::now();
+
+        $esFutura = false;
+        if ($primerItem && !empty($primerItem['fecha'])) {
+            $fechaItem = ($primerItem['fecha'] instanceof Carbon)
+                ? $primerItem['fecha']
+                : Carbon::parse($primerItem['fecha']);
+            $horaFinStr = $primerItem['hora_fin'] ?? '23:59:59';
+            $fechaHoraFinBloque = Carbon::parse($fechaItem->format('Y-m-d') . ' ' . $horaFinStr);
+            $esFutura = $fechaHoraFinBloque >= $ahora;
+        }
+
+        if (in_array('Realizada', $estados, true)) {
+            return 'Realizada';
+        }
+        if (in_array('Recuperada', $estados, true)) {
+            return 'Recuperada';
+        }
+        if (in_array('Justificada', $estados, true) || in_array('Feriado/Justificado', $estados, true)) {
+            return 'Justificada';
+        }
+        if (in_array('Planificada', $estados, true) || ($esFutura && in_array('Pendiente de Recuperación', $estados, true))) {
+            return 'Planificada';
+        }
+        if (in_array('Pendiente de Recuperación', $estados, true)) {
+            return 'Pendiente de Recuperación';
+        }
+        if (in_array('No Registrada', $estados, true)) {
+            return 'No Registrada';
+        }
+
+        return 'Realizada';
     }
 
     /**

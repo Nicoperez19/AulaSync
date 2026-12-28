@@ -1,20 +1,57 @@
 <div class="w-full pb-10 space-y-5">
+    {{-- ═════════════ NAVPILLS / ESTADÍSTICAS (interactivas al hacer clic, igual que Control Docente) ═════════════ --}}
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {{-- Todas --}}
+        <button type="button" wire:click="$set('estado', '')" wire:key="estado-todas"
+            class="text-left stat-card bg-slate-50 hover:bg-slate-100/70 border {{ $estado === '' ? 'border-[#D12420] ring-2 ring-[#D12420]/20' : 'border-[#C0C0C0]' }} rounded-xl p-4 shadow-sm transition cursor-pointer dark:bg-dark-eval-1 dark:hover:bg-dark-eval-2">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-slate-700 dark:text-gray-300 text-xs font-semibold uppercase tracking-wider">Todas las notificaciones</p>
+                    <p class="text-3xl font-black text-[#191919] dark:text-white mt-1">{{ $total }}</p>
+                </div>
+                <div class="p-3 bg-slate-100 dark:bg-dark-eval-3 rounded-lg text-[#D12420]">
+                    <i class="fa-solid fa-bell text-xl"></i>
+                </div>
+            </div>
+        </button>
+
+        {{-- Sin leer --}}
+        <button type="button" wire:click="$set('estado', 'no_leidas')" wire:key="estado-no_leidas"
+            class="text-left stat-card bg-red-50 hover:bg-red-100/70 border {{ $estado === 'no_leidas' ? 'border-red-500 ring-2 ring-red-500/20' : 'border-red-200' }} rounded-xl p-4 shadow-sm transition cursor-pointer dark:bg-red-950/30 dark:hover:bg-red-950/50">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-red-700 dark:text-red-300 text-xs font-semibold uppercase tracking-wider">Sin leer</p>
+                    <p class="text-3xl font-black text-red-950 dark:text-red-100 mt-1">{{ $sinLeer }}</p>
+                </div>
+                <div class="p-3 bg-red-100 dark:bg-red-900/40 rounded-lg text-red-600 dark:text-red-300">
+                    <i class="fa-solid fa-envelope text-xl"></i>
+                </div>
+            </div>
+        </button>
+
+        {{-- Leídas --}}
+        <button type="button" wire:click="$set('estado', 'leidas')" wire:key="estado-leidas"
+            class="text-left stat-card bg-emerald-50 hover:bg-emerald-100/70 border {{ $estado === 'leidas' ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-emerald-200' }} rounded-xl p-4 shadow-sm transition cursor-pointer dark:bg-emerald-950/30 dark:hover:bg-emerald-950/50">
+            <div class="flex items-center justify-between">
+                <div>
+                    <p class="text-emerald-700 dark:text-emerald-300 text-xs font-semibold uppercase tracking-wider">Leídas</p>
+                    <p class="text-3xl font-black text-emerald-950 dark:text-emerald-100 mt-1">{{ $leidas }}</p>
+                </div>
+                <div class="p-3 bg-emerald-100 dark:bg-emerald-900/40 rounded-lg text-emerald-600 dark:text-emerald-300">
+                    <i class="fa-solid fa-envelope-open text-xl"></i>
+                </div>
+            </div>
+        </button>
+    </div>
+
     {{-- ═════════════ FILTROS Y ACCIONES ═════════════ --}}
     <div class="p-4 sm:p-5 space-y-4 bg-white border border-gray-200 shadow-sm rounded-2xl dark:bg-dark-eval-1 dark:border-gray-700">
 
-        {{-- Fila 1: Estado (Todas / Sin leer / Leídas) + Acciones masivas --}}
+        {{-- Fila 1: Título filtros + Acciones masivas --}}
         <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-gray-200 dark:border-gray-700">
-            <div class="inline-flex p-1 bg-slate-100 rounded-xl dark:bg-dark-eval-3" role="group" aria-label="Filtrar por estado">
-                @foreach (['' => 'Todas', 'no_leidas' => 'Sin leer', 'leidas' => 'Leídas'] as $valor => $texto)
-                    <button type="button" wire:click="$set('estado', '{{ $valor }}')" wire:key="estado-{{ $valor ?: 'todas' }}"
-                        class="px-3.5 py-1.5 text-sm font-semibold rounded-lg transition
-                            {{ $estado === $valor
-                                ? 'bg-[#D12420] text-white shadow-xs'
-                                : 'text-slate-600 hover:text-slate-900 dark:text-gray-300 dark:hover:text-white' }}">
-                        {{ $texto }}
-                    </button>
-                @endforeach
-            </div>
+            <h3 class="text-sm font-bold text-gray-700 dark:text-gray-200 uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-filter text-[#950101]"></i> Filtros
+            </h3>
 
             <div class="flex flex-wrap items-center gap-2.5">
                 <button type="button" wire:click="marcarTodasComoLeidas" wire:loading.attr="disabled"
@@ -73,10 +110,10 @@
                     <input type="date" wire:model.live="hasta" max="{{ now()->toDateString() }}" class="notif-input">
                 </label>
 
-                <div class="flex items-center gap-1.5 ml-1">
+                <div class="inline-flex items-center gap-1 bg-gray-100 p-1 rounded-xl border border-gray-200 ml-1 dark:bg-dark-eval-3 dark:border-gray-700">
                     @foreach (['hoy' => 'Hoy', '7d' => '7 días', '30d' => '30 días'] as $clave => $texto)
                         <button type="button" wire:click="rangoRapido('{{ $clave }}')"
-                            class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition bg-slate-100 rounded-lg hover:bg-slate-200 dark:bg-dark-eval-3 dark:text-gray-300 dark:hover:bg-dark-eval-2">
+                            class="px-2.5 py-1 text-xs font-semibold text-gray-600 rounded-lg transition-all duration-200 hover:bg-white hover:text-[#D12420] hover:shadow-sm whitespace-nowrap dark:text-gray-300 dark:hover:bg-dark-eval-2 dark:hover:text-white">
                             {{ $texto }}
                         </button>
                     @endforeach

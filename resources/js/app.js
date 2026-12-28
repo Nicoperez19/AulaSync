@@ -3,6 +3,11 @@ import focus from '@alpinejs/focus'
 import mask from '@alpinejs/mask'
 import PerfectScrollbar from 'perfect-scrollbar'
 import 'perfect-scrollbar/css/perfect-scrollbar.css'
+import './shared/sweet-alert'
+import './shared/modal'
+import './shared/confirm-edit-form'
+import './shared/confirm-delete'
+import './shared/ui-helpers'
 
 document.addEventListener('alpine:init', () => {
     const Alpine = window.Alpine

@@ -13,7 +13,7 @@
         </div>
     </x-slot>
 
-    <div class="px-6 min-h-[80vh]">
+    <div class="min-h-[80vh]">
         <!-- Tarjeta de filtros -->
         <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm mb-6 dark:bg-gray-800 dark:border-gray-700">
             <div class="flex items-center justify-between mb-4">

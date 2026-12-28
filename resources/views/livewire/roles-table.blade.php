@@ -114,23 +114,3 @@
         </div>
     </div>
 </div>
-
-<script>
-    function confirmDelete(roleId) {
-        Swal.fire({
-            title: '¿Estás seguro?',
-            text: 'Esta acción no se puede deshacer.',
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#D12420',
-            cancelButtonColor: '#8D8D8D',
-            confirmButtonText: 'Sí, eliminar',
-            cancelButtonText: 'Cancelar',
-            reverseButtons: true
-        }).then((result) => {
-            if (result.isConfirmed) {
-                document.getElementById('delete-form-' + roleId).submit();
-            }
-        });
-    }
-</script>

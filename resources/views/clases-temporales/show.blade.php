@@ -25,7 +25,7 @@
     </x-slot>
 
     <div class="py-6">
-        <div class="mx-auto max-w-7xl sm:px-6 lg:px-8">
+        <div class="mx-auto max-w-7xl">
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <!-- Columna izquierda: Información -->
                 <div class="lg:col-span-2">

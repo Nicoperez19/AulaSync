@@ -167,10 +167,13 @@ class ClasesNoRealizadasTable extends Component
 
     protected function getBaseCacheKey(): string
     {
+        $versionStamp = \App\Services\TodasClasesService::getCacheVersionStamp((string) $this->fecha_inicio, (string) $this->fecha_fin);
+
         return 'clases_no_realizadas_base_v1_' . $this->getTenantCachePrefix() . '_' . md5(json_encode([
             $this->fecha_inicio,
             $this->fecha_fin,
             $this->periodo,
+            $versionStamp,
         ]));
     }
 
@@ -181,6 +184,8 @@ class ClasesNoRealizadasTable extends Component
 
     protected function getStatsCacheKey(): string
     {
+        $versionStamp = \App\Services\TodasClasesService::getCacheVersionStamp((string) $this->fecha_inicio, (string) $this->fecha_fin);
+
         return 'clases_no_realizadas_stats_v1_' . $this->getTenantCachePrefix() . '_' . md5(json_encode([
             $this->fecha_inicio,
             $this->fecha_fin,
@@ -188,6 +193,7 @@ class ClasesNoRealizadasTable extends Component
             $this->ua,
             $this->escuela,
             trim((string) $this->search),
+            $versionStamp,
         ]));
     }
 
@@ -1815,31 +1821,26 @@ class ClasesNoRealizadasTable extends Component
                 ? $todasLasClases
                 : $this->getClasesFiltradasCollection(false);
 
-            // Agrupar por bloque de clase (fecha + espacio + run_profesor + asignatura) para
-            // contar clases reales en lugar de módulos individuales, igual que hace el Dashboard.
-            $clasesAgrupadas = $clasesParaStats->groupBy(function ($item) {
-                $fecha = ($item['fecha'] instanceof \Carbon\Carbon)
-                    ? $item['fecha']->format('Y-m-d')
-                    : substr((string) $item['fecha'], 0, 10);
-                return $fecha . '_' . ($item['espacio'] ?? '') . '_' . ($item['run_profesor'] ?? '') . '_' . ($item['id_asignatura'] ?? '');
-            });
+            $clasesAgrupadas = \App\Services\TodasClasesService::agruparPorBloque($clasesParaStats);
+            $ahora = \Carbon\Carbon::now();
 
-            // Para cada bloque, determinar el estado predominante siguiendo la misma prioridad
-            // que usa el dashboard: no_realizada > pendiente > justificada > realizada/recuperada.
             $totalClases = 0;
             $totalNoRealizadas = 0;
             $totalPendientes = 0;
             $totalRealizadas = 0;
 
             foreach ($clasesAgrupadas as $bloqueItems) {
-                $totalClases++;
-                $estados = $bloqueItems->pluck('estado')->unique()->values()->toArray();
+                $estadoBloque = \App\Services\TodasClasesService::clasificarBloqueCumplimiento($bloqueItems, $ahora);
 
-                if (in_array('Realizada', $estados) || in_array('Recuperada', $estados) || in_array('Justificada', $estados) || in_array('Feriado/Justificado', $estados)) {
-                    $totalRealizadas++;
-                } elseif (in_array('Pendiente de Recuperación', $estados)) {
+                if ($estadoBloque === 'Planificada') {
+                    continue;
+                }
+
+                $totalClases++;
+
+                if ($estadoBloque === 'Pendiente de Recuperación') {
                     $totalPendientes++;
-                } elseif (in_array('No Registrada', $estados)) {
+                } elseif ($estadoBloque === 'No Registrada') {
                     $totalNoRealizadas++;
                 } else {
                     $totalRealizadas++;

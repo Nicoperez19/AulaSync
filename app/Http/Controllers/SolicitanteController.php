@@ -50,9 +50,7 @@ class SolicitanteController extends Controller
             ], 400);
         }
 
-        // CONFIGURAR EXPLÍCITAMENTE LA CONEXIÓN TENANT
-        Config::set('database.connections.tenant.database', $tenant->database);
-        DB::purge('tenant');
+        $this->ensureTenantConnection($tenant);
 
         // Normalizar RUN
         $run = $this->normalizeRun($run);
@@ -117,9 +115,7 @@ class SolicitanteController extends Controller
             ], 400);
         }
 
-        // CONFIGURAR EXPLÍCITAMENTE LA CONEXIÓN TENANT
-        Config::set('database.connections.tenant.database', $tenant->database);
-        DB::purge('tenant');
+        $this->ensureTenantConnection($tenant);
 
         try {
             $request->validate([
@@ -215,10 +211,7 @@ class SolicitanteController extends Controller
             ], 400);
         }
 
-        // CONFIGURAR EXPLÍCITAMENTE LA CONEXIÓN TENANT
-        Config::set('database.connections.tenant.database', $tenant->database);
-        Config::set('database.connections.tenant.host', $tenant->host ?? config('database.connections.mysql.host'));
-        DB::purge('tenant');
+        $this->ensureTenantConnection($tenant, true);
 
 
 
@@ -747,5 +740,26 @@ class SolicitanteController extends Controller
             ]);
             throw $e;
         }
+    }
+
+    /**
+     * Configura la conexión tenant solo si cambió la base de datos o host,
+     * evitando purgar y reabrir la conexión PDO innecesariamente en cada solicitud.
+     */
+    private function ensureTenantConnection(Tenant $tenant, bool $includeHost = false): void
+    {
+        $currentDb = config('database.connections.tenant.database');
+        $targetHost = $includeHost ? ($tenant->host ?? config('database.connections.mysql.host')) : null;
+        $currentHost = config('database.connections.tenant.host');
+
+        if ($currentDb === $tenant->database && (!$includeHost || $currentHost === $targetHost)) {
+            return;
+        }
+
+        Config::set('database.connections.tenant.database', $tenant->database);
+        if ($includeHost) {
+            Config::set('database.connections.tenant.host', $targetHost);
+        }
+        DB::purge('tenant');
     }
 }
